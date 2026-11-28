@@ -1,6 +1,8 @@
-# Lecture du briefing sur Android (MacroDroid) et l'Echo Dot
+# Lecture du briefing sur Android (Tasker) et l'Echo Dot
 
-À faire une seule fois. Les intitulés exacts de MacroDroid peuvent légèrement varier selon la version.
+À faire une seule fois. L'agenda reste sur le téléphone : c'est le téléphone qui lit les rendez-vous du jour, puis le texte préparé dans le cloud (date, météo à Brest, point géopolitique).
+
+On utilise **Tasker** (Play Store, environ 4 €) : contrairement à MacroDroid, il sait lire l'agenda du téléphone. Les intitulés exacts peuvent légèrement varier selon la version.
 
 ## 1. Appairer le téléphone et l'Echo Dot en Bluetooth
 
@@ -19,38 +21,60 @@ Le dépôt est privé : le téléphone a besoin d'un jeton pour lire `briefing.t
 
 Ce jeton ne permet que de lire ce dépôt. En cas de perte du téléphone, le révoquer sur la même page.
 
-## 3. La macro MacroDroid
+## 3. La tâche Tasker « Briefing »
 
-Installer **MacroDroid** (Play Store, gratuit). Créer une macro « Briefing du matin ».
+Au premier lancement, accorder à Tasker l'accès à l'**Agenda** (Paramètres > Applications > Tasker > Autorisations > Agenda : Autoriser).
 
-### Déclencheur
+Onglet **Tâches** > + > nom `Briefing`. Actions, dans cet ordre :
 
-- **Option A (au réveil)** : déclencheur *Réveil / Alarme* > *Alarme arrêtée* (si proposé par votre version et votre application Horloge).
-- **Option B (heure fixe)** : *Date/Heure* > *Jour/Heure* > 6 h 05, tous les jours.
+1. **Réseau > Bluetooth** : Activé.
+2. **Tâche > Attendre** : 10 secondes (le temps que l'Echo se connecte).
+3. **Variables > Définir variable** : `%debut` = `%TIMEMS - ((%TIMES + 3600) % 86400) * 1000` ; cocher « Faire le calcul ». *(Minuit du jour, heure d'hiver ; en été remplacer 3600 par 7200.)*
+4. **Variables > Définir variable** : `%fin` = `%debut + 86400000` ; cocher « Faire le calcul ».
+5. **Fichier > Requête SQL** :
+   - Mode : **URI formatée**
+   - Fichier : `content://com.android.calendar/instances/when/%debut/%fin`
+   - Colonnes : `title,begin,allDay`
+   - Trier par : `begin`
+   - Variable de sortie : `%rdv` *(chaque ligne : titre, début en millisecondes, journée entière)*
+6. **Variables > Définir variable** : `%texte` = `Bonjour.`
+7. **Tâche > Si** `%rdv(#)` est égal à `0` :
+   - **Variables > Ajouter à la variable** `%texte` : ` Votre agenda est libre aujourd'hui.`
+8. **Tâche > Sinon** :
+   - **Tâche > Pour** variable `%ligne`, éléments `%rdv()` :
+     - **Variables > Séparer variable** `%ligne`, séparateur `,`
+     - **Variables > Convertir** `%ligne2` : millisecondes en heure (`%ligne2` / 1000 → *Seconds to Time*), résultat `%heure`
+     - **Tâche > Si** `%ligne3` égal à `1` : **Ajouter à la variable** `%texte` : ` Toute la journée : %ligne1.`
+     - **Sinon** : **Ajouter à la variable** `%texte` : ` À %heure, %ligne1.`
+     - **Fin si**
+   - **Fin pour**
+9. **Tâche > Fin si**.
+10. **Réseau > Requête HTTP** :
+    - Méthode : `GET`
+    - URL : `https://api.github.com/repos/Briidyptzl/briefing/contents/briefing.txt?ref=claude/briefing`
+    - En-têtes (un par ligne) :
+      `Authorization:Bearer github_pat_…` (votre jeton)
+      `Accept:application/vnd.github.raw`
+    - Le texte arrive dans `%http_data`.
+11. **Alerte > Dire** : `%texte`, flux **Média**, cocher « Respecter la fin ».
+12. **Alerte > Dire** : `%http_data`, flux **Média**, cocher « Respecter la fin ».
 
-### Actions, dans cet ordre
+## 4. Le déclencheur (profil)
 
-1. **Connectivité > Bluetooth > Activer**.
-2. **Attendre** 10 secondes (le temps que l'Echo se connecte).
-3. **Connectivité > Requête HTTP** :
-   - Méthode : `GET`
-   - URL : `https://api.github.com/repos/Briidyptzl/briefing/contents/briefing.txt?ref=claude/briefing`
-   - En-têtes :
-     - `Authorization` : `Bearer github_pat_…` (votre jeton)
-     - `Accept` : `application/vnd.github.raw`
-   - Enregistrer la réponse dans une variable locale texte : `briefing`
-4. **Média > Énoncer le texte** (Speak text) :
-   - Texte : `{lv=briefing}`
-   - Flux audio : **Média / Musique** (sinon le son reste sur le téléphone)
-   - Cocher « Attendre la fin de l'énoncé ».
+Onglet **Profils** > + :
 
-### Réglages Android utiles
+- **Au réveil** : **Événement > Date/Heure > Alarme terminée** (« Alarm Done »), si votre application Horloge le permet.
+- **Sinon, heure fixe** : **Heure** > 6 h 05.
 
-- Paramètres > Applications > MacroDroid > Batterie : **Non restreinte** (sinon la macro peut être retardée).
+Associer la tâche `Briefing`.
+
+## Réglages Android utiles
+
+- Paramètres > Applications > Tasker > Batterie : **Non restreinte**.
 - Paramètres > Accessibilité > Synthèse vocale : moteur Google, langue **Français**, débit un peu plus lent que la normale.
 
-## 4. Essayer
+## 5. Essayer
 
-Dans MacroDroid, ouvrir la macro > menu ⋮ > *Tester les actions*. Le briefing doit sortir sur l'Echo Dot.
+Ouvrir la tâche `Briefing` > bouton ▶ (lecture). Le briefing doit sortir sur l'Echo Dot.
 
-Si la voix lit un message d'erreur en anglais (« Bad credentials », « Not Found ») : vérifier le jeton et l'URL ; le fichier n'existe qu'après le premier passage de la tâche cloud.
+Si la voix lit un message d'erreur en anglais (« Bad credentials », « Not Found ») : vérifier le jeton et l'URL.

@@ -1,4 +1,0 @@
-# Adresse(s) secrète(s) iCal de votre agenda, une par ligne.
-# Google Agenda (sur ordinateur) : Paramètres > [votre agenda] > Intégrer l'agenda
-#   > « Adresse secrète au format iCal ». Coller l'adresse sous ces lignes.
-# Ne pas la partager : elle donne accès en lecture à tout l'agenda.

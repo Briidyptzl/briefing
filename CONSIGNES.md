@@ -20,20 +20,12 @@ Tu rédiges chaque matin, vers 4 h 30 (heure de Paris), un briefing qui sera **l
 
 ## Plan du texte
 
-1. **Ouverture** (1 phrase) : « Bonjour. Nous sommes [jour de la semaine] [date en toutes lettres]. »
-2. **Agenda du jour** — voir ci-dessous.
-3. **Météo à Brest** — aujourd'hui puis demain.
-4. **Point géopolitique** — 4 ou 5 sujets des dernières 24 heures, du plus important au moins important, 2 ou 3 phrases chacun : le fait, puis pourquoi il compte. Priorité : guerre en Ukraine et sécurité européenne, Proche et Moyen-Orient, défense française et Marine nationale, Indo-Pacifique, Afrique, grandes décisions économiques ou énergétiques ayant une portée stratégique.
-5. **Clôture** (1 phrase) : « Bonne journée. »
+Le téléphone dit lui-même « Bonjour » et lit l'agenda du jour (stocké sur le téléphone) **avant** ce texte : ne pas saluer, ne pas parler d'agenda.
 
-## Agenda
-
-Lire le fichier `config/agenda_ics.txt` du dépôt : il contient une ou plusieurs adresses iCal (une par ligne, les lignes commençant par `#` sont des commentaires). Ces adresses sont **secrètes** : ne jamais les recopier dans le briefing, un commit, un message ou un journal.
-
-- Télécharger chaque calendrier (`curl -sL`), puis en extraire les événements du jour, heure de Paris, **en développant les événements récurrents** (par exemple `pip install icalendar recurring-ical-events` puis un petit script Python ; fuseau `Europe/Paris`).
-- Annoncer les événements dans l'ordre : « À 9 heures, réunion de service. À 14 heures 30, dentiste. » Les événements sur la journée entière en premier : « Toute la journée : congés. »
-- Aucun événement : « Votre agenda est libre aujourd'hui. »
-- Fichier absent, vide ou téléchargement impossible : « L'agenda n'a pas pu être lu ce matin. » et continuer.
+1. **Ouverture** (1 phrase) : « Nous sommes [jour de la semaine] [date en toutes lettres]. »
+2. **Météo à Brest** — aujourd'hui puis demain.
+3. **Point géopolitique** — 4 ou 5 sujets des dernières 24 heures, du plus important au moins important, 2 ou 3 phrases chacun : le fait, puis pourquoi il compte. Priorité : guerre en Ukraine et sécurité européenne, Proche et Moyen-Orient, défense française et Marine nationale, Indo-Pacifique, Afrique, grandes décisions économiques ou énergétiques ayant une portée stratégique.
+4. **Clôture** (1 phrase) : « Bonne journée. »
 
 ## Météo
 
@@ -54,5 +46,5 @@ Ne jamais inventer : en cas de doute sur un chiffre ou un nom, le retirer.
 ## Avant de pousser
 
 - Vérifier la longueur (`wc -m briefing.txt` ≤ 3 500).
-- Relire une fois à haute voix mentalement : aucune abréviation, aucun symbole, aucune adresse iCal.
+- Relire une fois à haute voix mentalement : aucune abréviation, aucun symbole.
 - Si une étape a échoué, le briefing est quand même publié avec les parties disponibles.
