@@ -1,6 +1,4 @@
-Bonjour. Nous sommes samedi vingt-huit novembre deux mille vingt-six.
-
-L'agenda n'a pas pu être lu ce matin.
+Nous sommes samedi vingt-huit novembre deux mille vingt-six.
 
 La météo n'a pas pu être obtenue.
 
