@@ -59,14 +59,30 @@ Onglet **Tâches** > + > nom `Briefing`. Actions, dans cet ordre :
 11. **Alerte > Dire** : `%texte`, flux **Média**, cocher « Respecter la fin ».
 12. **Alerte > Dire** : `%http_data`, flux **Média**, cocher « Respecter la fin ».
 
-## 4. Le déclencheur (profil)
+## 4. Le déclencheur : l'arrêt de l'alarme de l'Echo
 
-Onglet **Profils** > + :
+Le réveil sonne sur l'Echo. Une routine Alexa prévient le téléphone quand vous l'arrêtez, et Tasker lance le briefing à la réception de cette notification.
 
-- **Au réveil** : **Événement > Date/Heure > Alarme terminée** (« Alarm Done »), si votre application Horloge le permet.
-- **Sinon, heure fixe** : **Heure** > 6 h 05.
+### Dans l'application Alexa (sur le téléphone)
 
-Associer la tâche `Briefing`.
+Plus > **Routines** > + :
+
+1. **Nom** : `Briefing`.
+2. **Quand ceci se produit** : **Alarme** > choisir l'Echo Dot > **Alarme arrêtée** (« Lorsque l'alarme est désactivée »).
+3. **Ajouter une action** : **Messagerie** > **Envoyer une notification** > texte : `Briefing du matin`.
+4. Enregistrer.
+
+Vérifier que les notifications de l'application Amazon Alexa sont autorisées sur le téléphone (Paramètres > Applications > Amazon Alexa > Notifications).
+
+### Dans Tasker
+
+1. Paramètres Android > Notifications > **Accès aux notifications** : autoriser **Tasker**.
+2. Onglet **Profils** > + > **Événement** > **Interface utilisateur** > **Notification** :
+   - Application propriétaire : **Amazon Alexa**
+   - Texte : `*Briefing du matin*`
+3. Associer la tâche `Briefing`.
+
+**Solution de repli** si la routine ne propose pas le déclencheur « Alarme » : profil **Heure** > 6 h 05, juste après l'alarme.
 
 ## Réglages Android utiles
 
