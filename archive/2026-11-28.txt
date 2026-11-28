@@ -1,9 +1,9 @@
-Bonjour. Nous sommes le samedi vingt-huit novembre deux mille vingt-six.
+Bonjour. Nous sommes samedi vingt-huit novembre deux mille vingt-six.
 
 L'agenda n'a pas pu être lu ce matin.
 
 La météo n'a pas pu être obtenue.
 
-Le point géopolitique n'a pas pu être établi ce matin : aucune source d'information fiable n'était accessible pour vérifier les faits des dernières vingt-quatre heures. Plutôt que de vous donner des informations incertaines, je préfère m'abstenir.
+Le point géopolitique n'a pas pu être établi ce matin. Les sources d'information n'étaient pas accessibles depuis le serveur, et aucun fait des dernières vingt-quatre heures n'a pu être vérifié. Par prudence, rien n'est annoncé.
 
 Bonne journée.
