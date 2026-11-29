@@ -315,13 +315,14 @@ async function surEcho(alexa, appareil, texte, agenda, audio) {
     ecrireJson('etat.json', { mode: 'echo' });
     await notifier('l\'Echo');
     const volumes = VOLUMES.echo();
-    await commandeAlexa(alexa, appareil, 'volume', volumes.musique);
+    await commandeAlexa(alexa, appareil, 'volume', INTRO_MS() > 0 ? Math.min(CONFIG.volume_depart ?? 10, volumes.musique) : volumes.musique);
 
     // 1. Quelques secondes de musique pour se réveiller en douceur.
     let idSpotify = null;
     if (INTRO_MS() > 0) {
         idSpotify = await musiqueEcho(alexa, appareil);
-        if (await introduction()) return;
+        const reglerEcho = (v) => commandeAlexa(alexa, appareil, 'volume', v).catch((e) => journal('Volume de l\'Echo :', e.message));
+        if (await introduction(reglerEcho, volumes.musique)) return;
         if (idSpotify) await pauseSpotify(idSpotify);
         else await commandeAlexa(alexa, appareil, 'deviceStop').catch(() => {});
         await attendre(1000);
@@ -454,17 +455,35 @@ const VOLUMES = {
     telephone: () => ({ musique: CONFIG.volume_telephone ?? 30, voix: CONFIG.volume_voix_telephone ?? CONFIG.volume_telephone ?? 30 }),
 };
 
-const INTRO_MS = () => (CONFIG.intro_secondes ?? 40) * 1000;
+const INTRO_MS = () => (CONFIG.intro_secondes ?? 50) * 1000;
 
 // Musique d'introduction : true si « Passer à la musique » a été touché pendant ce temps
 // (on laisse alors la musique jouer et on saute le reste).
-async function introduction() {
-    const fin = Date.now() + INTRO_MS();
+async function introduction(reglerVolume, cible) {
+    // Volume progressif : de volume_depart jusqu'au volume de la musique, atteint aux deux tiers.
+    const depart = Math.min(CONFIG.volume_depart ?? 10, cible);
+    const debut = Date.now();
+    const fin = debut + INTRO_MS();
+    const montee = INTRO_MS() * 2 / 3;
+    let dernier = depart;
+    let prochainPalier = 0;
     while (Date.now() < fin) {
         verifierArret();
-        if (passerDemande()) return true;
+        if (passerDemande()) {
+            await reglerVolume(cible);
+            return true;
+        }
+        if (Date.now() >= prochainPalier && dernier < cible) {
+            const v = Math.round(depart + (cible - depart) * Math.min(1, (Date.now() - debut) / montee));
+            if (v !== dernier) {
+                await reglerVolume(v);
+                dernier = v;
+            }
+            prochainPalier = Date.now() + 4000; // un palier toutes les 4 secondes
+        }
         await attendre(500);
     }
+    if (dernier !== cible) await reglerVolume(cible);
     return false;
 }
 
@@ -562,13 +581,13 @@ async function surTelephone(texte, agenda, audio) {
     ecrireJson('etat.json', { mode: 'telephone' });
     await notifier('le téléphone');
     const volumes = VOLUMES.telephone();
-    await volumeTelephone(volumes.musique);
+    await volumeTelephone(INTRO_MS() > 0 ? Math.min(CONFIG.volume_depart ?? 10, volumes.musique) : volumes.musique);
 
     // 1. Quelques secondes de musique pour se réveiller en douceur.
     let idSpotify = null;
     if (INTRO_MS() > 0) {
         idSpotify = await musiqueTelephone();
-        if (await introduction()) return;
+        if (await introduction((v) => volumeTelephone(v), volumes.musique)) return;
     }
 
     // 2. Bonjour, agenda, briefing.

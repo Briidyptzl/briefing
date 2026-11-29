@@ -10,7 +10,8 @@
   "spotify_playlist": "spotify:playlist:REMPLACER",
   "playlist_nom_alexa": "ma playlist réveil",
   "spotify_aleatoire": true,
-  "intro_secondes": 40,
+  "intro_secondes": 50,
+  "volume_depart": 10,
 
   "volume_telephone": 30,
   "volume_voix_telephone": 30,
