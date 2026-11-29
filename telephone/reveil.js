@@ -288,7 +288,7 @@ function sequenceAlexa(alexa, appareil, commandes) {
         alexa.sendSequenceCommand(appareil.serialNumber, sequence, null, (err, res) => (err ? ko(err) : ok(res))));
 }
 
-async function musiqueEcho(alexa, appareil) {
+async function musiqueEcho(alexa, appareil, { titreSeul = false } = {}) {
     const nomEcho = CONFIG.echo_nom.toLowerCase();
     const id = await jouerSpotify((d) => d.name.toLowerCase() === nomEcho).catch((e) => {
         journal('Spotify sur l\'Echo impossible :', e.message);
@@ -296,6 +296,15 @@ async function musiqueEcho(alexa, appareil) {
     });
     if (id) return id;
     // L'Echo n'apparaît pas toujours dans Spotify Connect : on demande alors à Alexa.
+    // Pour l'introduction, un titre précis tiré au hasard dans la playlist.
+    const titre = titreSeul && CONFIG.spotify_aleatoire ? await titreAuHasard() : null;
+    if (titre) {
+        journal(`Alexa : « ${titre.nom} », ${titre.artiste}.`);
+        // « (feat. …) », « - Remastered 2011 »… gênent la reconnaissance : on les retire.
+        const nom = titre.nom.replace(/\s*[([].*?[)\]]/g, '').replace(/\s+-\s+.*$/, '').trim() || titre.nom;
+        await commandeAlexa(alexa, appareil, 'textCommand', `mets ${nom} de ${titre.artiste.split(',')[0]} sur spotify`);
+        return null;
+    }
     journal('Musique demandée à Alexa.');
     await commandeAlexa(alexa, appareil, 'textCommand', `mets ${CONFIG.playlist_nom_alexa} sur spotify${CONFIG.spotify_aleatoire ? ' en mode aléatoire' : ''}`);
     if (CONFIG.spotify_aleatoire) {
@@ -320,7 +329,7 @@ async function surEcho(alexa, appareil, texte, agenda, audio) {
     // 1. Quelques secondes de musique pour se réveiller en douceur.
     let idSpotify = null;
     if (INTRO_MS() > 0) {
-        idSpotify = await musiqueEcho(alexa, appareil);
+        idSpotify = await musiqueEcho(alexa, appareil, { titreSeul: true });
         const reglerEcho = (v) => commandeAlexa(alexa, appareil, 'volume', v).catch((e) => journal('Volume de l\'Echo :', e.message));
         if (await introduction(reglerEcho, volumes.musique)) return;
         if (idSpotify) await pauseSpotify(idSpotify);
@@ -387,9 +396,11 @@ async function jouerSpotify(convient) {
     if (!appareil) return false;
     const id = encodeURIComponent(appareil.id);
     const corps = { context_uri: CONFIG.spotify_playlist };
-    // Spotify commence toujours par le premier titre, même en aléatoire : on part d'un titre au hasard.
-    const total = CONFIG.spotify_aleatoire ? await nombreDeTitres(jeton) : 0;
-    if (total > 1) corps.offset = { position: crypto.randomInt(total) };
+    // Spotify commence toujours par le premier titre, même en aléatoire : on démarre la playlist
+    // sur un titre tiré au hasard dans sa liste (l'Echo affiche alors le bon titre).
+    const titre = CONFIG.spotify_aleatoire ? await titreAuHasard(jeton) : null;
+    const total = titre ? titre.total : 0;
+    if (titre) corps.offset = { uri: titre.uri };
     if (CONFIG.spotify_aleatoire) await spotify(jeton, 'PUT', `/me/player/shuffle?state=true&device_id=${id}`).catch(() => {});
     await spotify(jeton, 'PUT', `/me/player/play?device_id=${id}`, corps);
     if (CONFIG.spotify_aleatoire) {
@@ -403,7 +414,7 @@ async function jouerSpotify(convient) {
             journal(`Spotify : « ${premier || '?'} » puis « ${suivant || '?'} ».`);
         }
     }
-    journal(`Spotify joue sur « ${appareil.name} »${corps.offset ? ` (titre ${corps.offset.position + 1} sur ${total})` : ''}.`);
+    journal(`Spotify joue sur « ${appareil.name} »${titre ? ` : « ${titre.nom} », ${titre.artiste} (tiré parmi ${total})` : ''}.`);
     return id;
 }
 
@@ -420,14 +431,36 @@ async function attendreLecture(jeton, idAppareil, autreQue) {
     return titre;
 }
 
-async function nombreDeTitres(jeton) {
+// Liste des titres de la playlist (gardée une journée dans titres.json). Il faut l'autorisation
+// « playlist-read-private » : refaire « node reveil.js spotify-connexion » si elle manque.
+// Les playlists faites par Spotify (37i9dQZF…) restent illisibles pour les applications.
+async function titresPlaylist(jeton) {
     const idPlaylist = String(CONFIG.spotify_playlist).split(':').pop();
+    const cache = lireJson('titres.json', null);
+    if (cache && cache.playlist === idPlaylist && Date.now() - cache.date < 24 * 3600 * 1000) return cache.titres;
+    const titres = [];
+    let route = `/playlists/${idPlaylist}/tracks?limit=100&fields=next,items(track(uri,name,is_local,artists(name)))`;
+    while (route && titres.length < 2000) {
+        const page = await spotify(jeton, 'GET', route);
+        for (const { track } of page.items || []) {
+            if (track && track.uri && !track.is_local) {
+                titres.push({ uri: track.uri, nom: track.name, artiste: (track.artists || []).map((a) => a.name).join(', ') });
+            }
+        }
+        route = page.next ? page.next.replace('https://api.spotify.com/v1', '') : null;
+    }
+    ecrireJson('titres.json', { playlist: idPlaylist, date: Date.now(), titres });
+    return titres;
+}
+
+async function titreAuHasard(jeton) {
     try {
-        const info = await spotify(jeton, 'GET', `/playlists/${idPlaylist}?fields=tracks.total`);
-        return (info && info.tracks && info.tracks.total) || 0;
+        const titres = await titresPlaylist(jeton || await spotifyJeton());
+        if (!titres.length) return null;
+        return { ...titres[crypto.randomInt(titres.length)], total: titres.length };
     } catch (e) {
-        journal('Nombre de titres inconnu :', e.message.slice(0, 80));
-        return 0;
+        journal('Liste des titres illisible (refaire « node reveil.js spotify-connexion », ou playlist faite par Spotify) :', e.message.slice(0, 90));
+        return null;
     }
 }
 
@@ -697,7 +730,7 @@ async function echoConnexion() {
 }
 
 function spotifyConnexion() {
-    const portee = 'user-read-playback-state user-modify-playback-state';
+    const portee = 'user-read-playback-state user-modify-playback-state playlist-read-private playlist-read-collaborative';
     const verificateur = crypto.randomBytes(48).toString('base64url');
     const defi = crypto.createHash('sha256').update(verificateur).digest('base64url');
     const url = 'https://accounts.spotify.com/authorize?' + new URLSearchParams({

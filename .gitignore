@@ -10,3 +10,4 @@ telephone/etat.json
 telephone/voix.pid
 telephone/briefing.mp3
 __pycache__/
+telephone/titres.json
