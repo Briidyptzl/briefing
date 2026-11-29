@@ -297,7 +297,8 @@ async function surEcho(alexa, appareil, texte, agenda, audio) {
     journal('Lecture sur l\'Echo.');
     ecrireJson('etat.json', { mode: 'echo' });
     await notifier('l\'Echo');
-    await commandeAlexa(alexa, appareil, 'volume', CONFIG.volume_echo ?? 30);
+    const volumes = VOLUMES.echo();
+    await commandeAlexa(alexa, appareil, 'volume', volumes.musique);
 
     // 1. Quelques secondes de musique pour se réveiller en douceur.
     let idSpotify = null;
@@ -312,6 +313,7 @@ async function surEcho(alexa, appareil, texte, agenda, audio) {
     // 2. Bonjour, agenda, briefing.
     const accueil = agenda ? `Bonjour. ${agenda}` : 'Bonjour.';
     await sequenceAlexa(alexa, appareil, [
+        ['volume', volumes.voix],
         ...decouper(accueil, 240).map((m) => ['speak', m]),
         ['textCommand', `ouvre ${CONFIG.nom_skill || 'point de brest'}`],
     ]);
@@ -322,6 +324,7 @@ async function surEcho(alexa, appareil, texte, agenda, audio) {
     verifierArret();
 
     // 3. La musique reprend.
+    if (volumes.voix !== volumes.musique) await commandeAlexa(alexa, appareil, 'volume', volumes.musique).catch(() => {});
     if (!(idSpotify && await reprendreSpotify(idSpotify))) await musiqueEcho(alexa, appareil);
 }
 
@@ -387,6 +390,13 @@ async function reprendreSpotify(id) {
         return false;
     }
 }
+
+// Volumes, de 0 à 100 : musique, puis voix (agenda et briefing). La voix reprend
+// le volume de la musique si elle n'a pas son propre réglage.
+const VOLUMES = {
+    echo: () => ({ musique: CONFIG.volume_echo ?? 30, voix: CONFIG.volume_voix_echo ?? CONFIG.volume_echo ?? 30 }),
+    telephone: () => ({ musique: CONFIG.volume_telephone ?? 30, voix: CONFIG.volume_voix_telephone ?? CONFIG.volume_telephone ?? 30 }),
+};
 
 const INTRO_MS = () => (CONFIG.intro_secondes ?? 40) * 1000;
 
@@ -487,7 +497,8 @@ async function surTelephone(texte, agenda, audio) {
     journal('Lecture sur le téléphone.');
     ecrireJson('etat.json', { mode: 'telephone' });
     await notifier('le téléphone');
-    await volumeTelephone(CONFIG.volume_telephone ?? 30);
+    const volumes = VOLUMES.telephone();
+    await volumeTelephone(volumes.musique);
 
     // 1. Quelques secondes de musique pour se réveiller en douceur.
     let idSpotify = null;
@@ -499,6 +510,7 @@ async function surTelephone(texte, agenda, audio) {
     }
 
     // 2. Bonjour, agenda, briefing.
+    await volumeTelephone(volumes.voix);
     const accueil = agenda ? `Bonjour. ${agenda}` : 'Bonjour.';
     if (audio) {
         await direSurTelephone(accueil);
@@ -510,6 +522,7 @@ async function surTelephone(texte, agenda, audio) {
     verifierArret();
 
     // 3. La musique reprend.
+    await volumeTelephone(volumes.musique);
     if (!(idSpotify && await reprendreSpotify(idSpotify))) await musiqueTelephone();
 }
 

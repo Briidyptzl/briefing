@@ -3,6 +3,7 @@
   "wifi_maison": "",
   "nom_skill": "point de brest",
   "volume_echo": 30,
+  "volume_voix_echo": 30,
   "amazon_page": "amazon.fr",
 
   "spotify_client_id": "",
@@ -12,6 +13,7 @@
   "intro_secondes": 40,
 
   "volume_telephone": 30,
+  "volume_voix_telephone": 30,
   "debit_voix": 0.95,
   "voix_moteur": "com.google.android.tts",
   "voix_hauteur": 1.0,

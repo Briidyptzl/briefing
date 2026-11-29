@@ -78,8 +78,10 @@ Dans Termux : `nano config.json` (Ctrl+O pour enregistrer, Ctrl+X pour quitter).
 | `echo_nom` | Le nom exact de l'Echo, donné par `node reveil.js appareils` (étape 6) |
 | `wifi_maison` | Laisser vide (`""`) quand l'Echo passe par le point d'accès du téléphone. Sinon, le nom du Wi-Fi de la maison : l'Echo n'est utilisé que si le téléphone y est connecté |
 | `nom_skill` | `point de brest` (le nom d'appel de la skill, voir [ALEXA.md](ALEXA.md)) |
-| `volume_echo` | Volume de l'Echo, de 0 à 100 (30 par défaut) |
-| `volume_telephone` | Volume « média » du téléphone pendant le réveil, de 0 à 100 (30 par défaut) |
+| `volume_echo` | Volume de la **musique** sur l'Echo, de 0 à 100 (30 par défaut) |
+| `volume_voix_echo` | Volume de la **voix** (agenda, briefing) sur l'Echo. Absent : comme la musique |
+| `volume_telephone` | Volume de la **musique** sur le téléphone, de 0 à 100 (30 par défaut) |
+| `volume_voix_telephone` | Volume de la **voix** (agenda, briefing) sur le téléphone. Absent : comme la musique |
 | `spotify_client_id` | Copié à l'étape 3 |
 | `spotify_playlist` | Dans Spotify : playlist > ⋯ > Partager > Copier le lien. Le lien `https://open.spotify.com/playlist/ABC123?si=…` devient `spotify:playlist:ABC123` |
 | `playlist_nom_alexa` | Ce qu'on dirait à Alexa pour cette playlist, par exemple `ma playlist réveil`. Sert si l'Echo n'apparaît pas dans Spotify |
