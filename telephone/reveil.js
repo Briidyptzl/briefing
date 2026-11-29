@@ -288,8 +288,15 @@ async function appareils() {
     }
 }
 
+// Pour l'installateur : un nom d'appareil Alexa par ligne.
+async function nomsAlexa() {
+    const alexa = await avecDelai(connecterAlexa(), 45000, 'connexion à Amazon');
+    for (const a of Object.values(alexa.serialNumbers)) console.log(a.accountName);
+}
+
 const actions = {
     'reveil': () => reveil(),
+    'noms-alexa': nomsAlexa,
     'test-echo': () => reveil({ forcer: 'echo' }),
     'test-telephone': () => reveil({ forcer: 'telephone' }),
     'echo-connexion': echoConnexion,

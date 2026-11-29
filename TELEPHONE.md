@@ -22,6 +22,16 @@ Pour que l'Echo soit prêt au réveil :
 
 La musique de l'Echo passe alors par les **données mobiles** : environ 70 mégaoctets par heure d'écoute Spotify.
 
+## Installation rapide
+
+Après l'étape 1 (les applications), une seule commande dans Termux fait les étapes 2 à 7 en posant les questions une par une :
+
+```
+pkg install -y git && git clone https://github.com/Briidyptzl/briefing.git ~/briefing; bash ~/briefing/telephone/installer.sh
+```
+
+Il faut avoir sous la main le Client ID et le Client secret de l'application Spotify (étape 3), et le lien de la playlist. L'installateur peut être relancé sans risque. Il reste ensuite à régler Tasker (section 8).
+
 ## 1. Installer les applications (une fois)
 
 Depuis **F-Droid** (pas le Play Store : les trois doivent venir de la même source) :
