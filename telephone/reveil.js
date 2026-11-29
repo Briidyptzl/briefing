@@ -392,12 +392,31 @@ async function jouerSpotify(convient) {
     if (CONFIG.spotify_aleatoire) await spotify(jeton, 'PUT', `/me/player/shuffle?state=true&device_id=${id}`).catch(() => {});
     await spotify(jeton, 'PUT', `/me/player/play?device_id=${id}`, corps);
     if (CONFIG.spotify_aleatoire) {
+        // L'appareil met quelques secondes à démarrer : avant, « aléatoire » et « suivant » sont ignorés.
+        const premier = await attendreLecture(jeton, appareil.id);
         await spotify(jeton, 'PUT', `/me/player/shuffle?state=true&device_id=${id}`).catch(() => {});
         // Nombre de titres inconnu (playlist faite par Spotify) : on saute au titre suivant, tiré au hasard.
-        if (!total) await spotify(jeton, 'POST', `/me/player/next?device_id=${id}`).catch(() => {});
+        if (!total) {
+            await spotify(jeton, 'POST', `/me/player/next?device_id=${id}`).catch((e) => journal('Titre suivant :', e.message));
+            const suivant = await attendreLecture(jeton, appareil.id, premier);
+            journal(`Spotify : « ${premier || '?'} » puis « ${suivant || '?'} ».`);
+        }
     }
     journal(`Spotify joue sur « ${appareil.name} »${corps.offset ? ` (titre ${corps.offset.position + 1} sur ${total})` : ''}.`);
     return id;
+}
+
+// Attend (8 secondes au plus) que l'appareil joue, et un titre différent de « autreQue ».
+// Renvoie le nom du titre en cours.
+async function attendreLecture(jeton, idAppareil, autreQue) {
+    let titre = null;
+    for (let i = 0; i < 16; i++) {
+        await attendre(500);
+        const etat = await spotify(jeton, 'GET', '/me/player').catch(() => null);
+        titre = etat && etat.item ? etat.item.name : null;
+        if (etat && etat.is_playing && etat.device && etat.device.id === idAppareil && titre && titre !== autreQue) return titre;
+    }
+    return titre;
 }
 
 async function nombreDeTitres(jeton) {
