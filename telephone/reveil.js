@@ -164,6 +164,8 @@ function lireAgenda() {
         return null;
     }
     const aujourdhui = dateDuJour(Date.now(), FUSEAU);
+    // Entrées qui ne sont pas des rendez-vous (numéros de semaine…), réglables dans config.json.
+    const aIgnorer = (CONFIG.agenda_ignorer || ['^Semaine \\d+']).map((m) => new RegExp(m, 'i'));
     const vus = new Set();
     const rdv = brut.includes('%rdv') ? [] : brut.split('§').map((ligne) => {
         const morceaux = ligne.trim().split('|');
@@ -172,6 +174,7 @@ function lireAgenda() {
         return { titre: morceaux.join('|').trim() || 'un rendez-vous sans titre', debut, journee };
     }).filter((r) => {
         if (!Number.isFinite(r.debut)) return false;
+        if (aIgnorer.some((motif) => motif.test(r.titre))) return false;
         // Les journées entières sont enregistrées à minuit UTC.
         if (dateDuJour(r.debut, r.journee ? 'UTC' : FUSEAU) !== aujourdhui) return false;
         const cle = `${r.titre}|${r.debut}`;

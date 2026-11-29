@@ -44,6 +44,8 @@ Et **Tasker** depuis le Play Store.
 
 Réglages Android > Applications : pour **Termux**, **Termux:Tasker** et **Tasker**, Batterie : **Non restreinte**.
 
+Pour **Termux**, en plus : Autorisations > **Fichiers et contenus multimédias** > **Autoriser la gestion de tous les fichiers**. Sans cela, Termux ne peut pas lire l'agenda déposé par Tasker (`EACCES: permission denied` dans le journal).
+
 Sur Samsung, en plus : Paramètres > **Batterie** > **Limites d'utilisation en arrière-plan** > **Applications jamais en veille** > ajouter **Termux**, **Termux:Tasker** et **Tasker**. Sans cela, One UI peut endormir Tasker la nuit et le briefing ne part pas.
 
 ## 2. Installer le code dans Termux (une fois)
@@ -85,6 +87,7 @@ Dans Termux : `nano config.json` (Ctrl+O pour enregistrer, Ctrl+X pour quitter).
 | `voix_moteur` | `com.google.android.tts` : voix Google, plus naturelle que celle de Samsung (section « Voix »). Vide : moteur par défaut du téléphone |
 | `voix_hauteur` | Hauteur de la voix (1 = normale, 0.9 = un peu plus grave et chaleureuse) |
 | `agenda` | `false` pour ne pas lire l'agenda. Absent ou `true` : agenda lu |
+| `agenda_ignorer` | Entrées d'agenda à taire, par le début de leur titre. Par défaut `["^Semaine \\d+"]` (numéros de semaine). Exemple : `["^Semaine \\d+", "^Anniversaire"]` |
 | `github_token` | Vide si le dépôt est public |
 
 Ces informations ne quittent pas le téléphone : `config.json` et les jetons sont exclus du dépôt.
