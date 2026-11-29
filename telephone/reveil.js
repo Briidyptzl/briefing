@@ -297,7 +297,7 @@ async function surEcho(alexa, appareil, texte, agenda, audio) {
     journal('Lecture sur l\'Echo.');
     ecrireJson('etat.json', { mode: 'echo' });
     await notifier('l\'Echo');
-    await commandeAlexa(alexa, appareil, 'volume', CONFIG.volume_echo ?? 40);
+    await commandeAlexa(alexa, appareil, 'volume', CONFIG.volume_echo ?? 30);
 
     // 1. Quelques secondes de musique pour se réveiller en douceur.
     let idSpotify = null;
@@ -388,7 +388,7 @@ async function reprendreSpotify(id) {
     }
 }
 
-const INTRO_MS = () => (CONFIG.intro_secondes ?? 15) * 1000;
+const INTRO_MS = () => (CONFIG.intro_secondes ?? 40) * 1000;
 
 // Musique d'introduction : true si « Passer à la musique » a été touché pendant ce temps
 // (on laisse alors la musique jouer et on saute le reste).
@@ -472,10 +472,22 @@ async function musiqueTelephone() {
     return null;
 }
 
+// Volume « média » du téléphone, en pourcentage (Android compte en crans, souvent 15).
+async function volumeTelephone(pourcentage) {
+    try {
+        const flux = JSON.parse(await lancer('termux-volume', [])).find((f) => f.stream === 'music');
+        const cran = Math.round((pourcentage / 100) * (flux ? flux.max_volume : 15));
+        await lancer('termux-volume', ['music', String(cran)]);
+    } catch (e) {
+        journal('Volume du téléphone non réglé :', e.message);
+    }
+}
+
 async function surTelephone(texte, agenda, audio) {
     journal('Lecture sur le téléphone.');
     ecrireJson('etat.json', { mode: 'telephone' });
     await notifier('le téléphone');
+    await volumeTelephone(CONFIG.volume_telephone ?? 30);
 
     // 1. Quelques secondes de musique pour se réveiller en douceur.
     let idSpotify = null;

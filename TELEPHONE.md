@@ -1,6 +1,6 @@
 # Réveil par l'alarme du téléphone : briefing puis Spotify, sur l'Echo ou sur le téléphone
 
-Quand vous arrêtez une alarme du téléphone **nommée « Briefing »** (section 8), vous entendez 15 secondes de musique, « Bonjour », vos rendez-vous du jour (agenda du téléphone), le briefing, puis la musique reprend :
+Quand vous arrêtez une alarme du téléphone **nommée « Briefing »** (section 8), vous entendez 40 secondes de musique, « Bonjour », vos rendez-vous du jour (agenda du téléphone), le briefing, puis la musique reprend :
 
 1. Le téléphone télécharge le briefing du jour (préparé vers 4 h 30 par la tâche Claude).
 2. **Si l'Echo est en ligne** : l'Echo lit le briefing (skill « point de brest »), puis joue votre playlist Spotify.
@@ -78,12 +78,13 @@ Dans Termux : `nano config.json` (Ctrl+O pour enregistrer, Ctrl+X pour quitter).
 | `echo_nom` | Le nom exact de l'Echo, donné par `node reveil.js appareils` (étape 6) |
 | `wifi_maison` | Laisser vide (`""`) quand l'Echo passe par le point d'accès du téléphone. Sinon, le nom du Wi-Fi de la maison : l'Echo n'est utilisé que si le téléphone y est connecté |
 | `nom_skill` | `point de brest` (le nom d'appel de la skill, voir [ALEXA.md](ALEXA.md)) |
-| `volume_echo` | Volume de l'Echo, de 0 à 100 |
+| `volume_echo` | Volume de l'Echo, de 0 à 100 (30 par défaut) |
+| `volume_telephone` | Volume « média » du téléphone pendant le réveil, de 0 à 100 (30 par défaut) |
 | `spotify_client_id` | Copié à l'étape 3 |
 | `spotify_playlist` | Dans Spotify : playlist > ⋯ > Partager > Copier le lien. Le lien `https://open.spotify.com/playlist/ABC123?si=…` devient `spotify:playlist:ABC123` |
 | `playlist_nom_alexa` | Ce qu'on dirait à Alexa pour cette playlist, par exemple `ma playlist réveil`. Sert si l'Echo n'apparaît pas dans Spotify |
 | `spotify_aleatoire` | `true` pour la lecture aléatoire |
-| `intro_secondes` | Secondes de musique avant « Bonjour » (15 par défaut, 0 pour aucune). La musique se met en pause pendant le briefing, puis reprend au même endroit |
+| `intro_secondes` | Secondes de musique avant « Bonjour » (40 par défaut, 0 pour aucune). La musique se met en pause pendant le briefing, puis reprend au même endroit |
 | `debit_voix` | Vitesse de la voix du téléphone (1 = normale, 0.9 = plus posée) |
 | `voix_moteur` | `com.google.android.tts` : voix Google, plus naturelle que celle de Samsung (section « Voix »). Vide : moteur par défaut du téléphone |
 | `voix_hauteur` | Hauteur de la voix (1 = normale, 0.9 = un peu plus grave et chaleureuse) |
@@ -199,7 +200,7 @@ En cas d'écart, noter le numéro de l'essai et ce que montre l'historique.
 
 Pendant la lecture, une notification **Point du matin** s'affiche, sur l'Echo comme sur le téléphone, avec deux boutons :
 
-- **Passer à la musique** : coupe le briefing et lance Spotify tout de suite (pendant les 15 secondes d'introduction : la musique continue, sans briefing) ;
+- **Passer à la musique** : coupe le briefing et lance Spotify tout de suite (pendant les 40 secondes d'introduction : la musique continue, sans briefing) ;
 - **Arrêter** : coupe le briefing, et la musique si elle a commencé.
 
 Sur le téléphone, la voix s'arrête aussitôt. Sur l'Echo, il faut compter quelques secondes ; « Alexa, stop » marche aussi.
