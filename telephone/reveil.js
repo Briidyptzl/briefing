@@ -409,6 +409,16 @@ async function jouerSpotify(convient) {
         journal(`Spotify joue sur « ${appareil.name} » : « ${titre.nom} », ${titre.artiste} (tiré parmi ${total}).`);
         return id;
     }
+    if (TITRES_LIKES()) {
+        // Pas de playlist à lancer : une sélection de titres likés, mélangée, à partir du titre tiré.
+        const titres = await titresPlaylist(jeton).catch(() => []);
+        if (!titres.length) throw new Error('titres likés illisibles (refaire « node reveil.js spotify-connexion »)');
+        const melange = [...titres].sort(() => Math.random() - 0.5).slice(0, 100);
+        if (titre) melange.unshift(titre);
+        await spotify(jeton, 'PUT', `/me/player/play?device_id=${id}`, { uris: [...new Set(melange.map((t) => t.uri))] });
+        journal(`Spotify joue sur « ${appareil.name} » : titres likés${titre ? `, en commençant par « ${titre.nom} »` : ''}.`);
+        return id;
+    }
     if (titre) corps.offset = { uri: titre.uri };
     if (CONFIG.spotify_aleatoire) await spotify(jeton, 'PUT', `/me/player/shuffle?state=true&device_id=${id}`).catch(() => {});
     await spotify(jeton, 'PUT', `/me/player/play?device_id=${id}`, corps);
@@ -443,12 +453,17 @@ async function attendreLecture(jeton, idAppareil, autreQue) {
 // Liste des titres de la playlist (gardée une journée dans titres.json). Il faut l'autorisation
 // « playlist-read-private » : refaire « node reveil.js spotify-connexion » si elle manque.
 // Les playlists faites par Spotify (37i9dQZF…) restent illisibles pour les applications.
+// « spotify_playlist » peut aussi valoir « likes » : vos titres likés (« Titres likés »).
+const TITRES_LIKES = () => /^(likes?|titres? lik[eé]s?|spotify:collection|spotify:user:[^:]+:collection)$/i.test(String(CONFIG.spotify_playlist).trim());
+
 async function titresPlaylist(jeton) {
-    const idPlaylist = String(CONFIG.spotify_playlist).split(':').pop();
+    const idPlaylist = TITRES_LIKES() ? 'likes' : String(CONFIG.spotify_playlist).split(':').pop();
     const cache = lireJson('titres.json', null);
     if (cache && cache.playlist === idPlaylist && cache.titres.length && Date.now() - cache.date < 24 * 3600 * 1000) return cache.titres;
     const titres = [];
-    let route = `/playlists/${idPlaylist}/tracks?limit=100&fields=next,items(track(uri,name,is_local,artists(name)))`;
+    let route = TITRES_LIKES()
+        ? '/me/tracks?limit=50'
+        : `/playlists/${idPlaylist}/tracks?limit=100&fields=next,items(track(uri,name,is_local,artists(name)))`;
     while (route && titres.length < 2000) {
         const page = await spotify(jeton, 'GET', route);
         for (const { track } of page.items || []) {
@@ -596,7 +611,8 @@ async function direSurTelephone(texte, flux = 'MUSIC') {
 
 // Spotify n'apparaît comme appareil qu'une fois l'application ouverte.
 async function musiqueTelephone() {
-    await lancer('am', ['start', '-a', 'android.intent.action.VIEW', '-d', CONFIG.spotify_playlist]).catch(() => {});
+    const lien = TITRES_LIKES() ? 'spotify:collection:tracks' : CONFIG.spotify_playlist;
+    await lancer('am', ['start', '-a', 'android.intent.action.VIEW', '-d', lien]).catch(() => {});
     for (let essai = 0; essai < 5; essai++) {
         await attendre(3000);
         try {
@@ -745,7 +761,7 @@ async function echoConnexion() {
 }
 
 function spotifyConnexion() {
-    const portee = 'user-read-playback-state user-modify-playback-state playlist-read-private playlist-read-collaborative';
+    const portee = 'user-read-playback-state user-modify-playback-state playlist-read-private playlist-read-collaborative user-library-read';
     const verificateur = crypto.randomBytes(48).toString('base64url');
     const defi = crypto.createHash('sha256').update(verificateur).digest('base64url');
     const url = 'https://accounts.spotify.com/authorize?' + new URLSearchParams({

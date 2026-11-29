@@ -85,10 +85,10 @@ Dans Termux : `nano config.json` (Ctrl+O pour enregistrer, Ctrl+X pour quitter).
 | `musique_fond` | `true` (par défaut) : sur le téléphone, la musique continue plus bas pendant la voix. `false` : elle se met en pause puis reprend |
 | `volume_fond_telephone` | Volume de la musique pendant la voix, sur le téléphone (15 par défaut) |
 | `spotify_client_id` | Copié à l'étape 3 |
-| `spotify_playlist` | Dans Spotify : playlist > ⋯ > Partager > Copier le lien. Le lien `https://open.spotify.com/playlist/ABC123?si=…` devient `spotify:playlist:ABC123` |
+| `spotify_playlist` | Dans Spotify : playlist > ⋯ > Partager > Copier le lien. Le lien `https://open.spotify.com/playlist/ABC123?si=…` devient `spotify:playlist:ABC123` |<br>Ou `likes` : vos **titres likés**.
 | `playlist_nom_alexa` | Ce qu'on dirait à Alexa pour cette playlist, par exemple `ma playlist réveil`. Sert si l'Echo n'apparaît pas dans Spotify |
 | `musique_unique` | `true` (par défaut) : un seul titre, tiré au hasard dans la playlist, sert de réveil ; il reprend après le briefing jusqu'à sa fin, puis plus de musique. `false` : toute la playlist |
-| `spotify_aleatoire` | `true` : chaque matin, un titre tiré au hasard dans la playlist ouvre le réveil, puis la playlist continue en aléatoire. Le script lit la liste des titres : il faut une playlist **créée par vous** (celles faites par Spotify, `37i9dQZF…`, sont illisibles) et la connexion Spotify refaite depuis cette version (`node reveil.js spotify-connexion`) |
+| `spotify_aleatoire` | `true` : chaque matin, un titre tiré au hasard dans la playlist ouvre le réveil, puis la playlist continue en aléatoire. Le script lit la liste des titres : il faut une playlist **créée par vous** ou `likes` (les playlists faites par Spotify, `37i9dQZF…`, sont illisibles) et la connexion Spotify refaite depuis cette version (`node reveil.js spotify-connexion`) |
 | `intro_secondes` | Secondes de musique avant « Bonjour » (50 par défaut, 0 pour aucune). Le volume monte progressivement de `volume_depart` (10 par défaut) jusqu'au volume de la musique, atteint aux deux tiers. La musique se met en pause pendant le briefing, puis reprend au même endroit |
 | `debit_voix` | Vitesse de la voix du téléphone (1 = normale, 0.9 = plus posée) |
 | `voix_moteur` | `com.google.android.tts` : voix Google, plus naturelle que celle de Samsung (section « Voix »). Vide : moteur par défaut du téléphone |
