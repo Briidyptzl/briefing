@@ -19,7 +19,7 @@ URL = "https://api.github.com/repos/Briidyptzl/briefing/contents/briefing.txt?re
 MAX_CARACTERES = 7500  # limite Alexa : 8 000 caractères de parole par réponse
 
 # Voix : "" = voix d'Alexa. Autres voix françaises possibles : "Lea", "Celine", "Mathieu".
-VOIX = ""
+VOIX = "Mathieu"
 DEBIT = "95%"  # un peu plus lent que la normale, plus posé au réveil ("100%" = normal)
 
 
