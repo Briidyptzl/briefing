@@ -11,7 +11,7 @@
   "playlist_nom_alexa": "ma playlist réveil",
   "musique_unique": true,
   "spotify_aleatoire": true,
-  "intro_secondes": 50,
+  "intro_secondes": 70,
   "volume_depart": 10,
 
   "volume_telephone": 40,

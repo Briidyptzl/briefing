@@ -518,7 +518,7 @@ const VOLUMES = {
     telephone: () => ({ musique: CONFIG.volume_telephone ?? 40, voix: CONFIG.volume_voix_telephone ?? CONFIG.volume_telephone ?? 40 }),
 };
 
-const INTRO_MS = () => (CONFIG.intro_secondes ?? 50) * 1000;
+const INTRO_MS = () => (CONFIG.intro_secondes ?? 70) * 1000;
 
 // Musique d'introduction : true si « Passer à la musique » a été touché pendant ce temps
 // (on laisse alors la musique jouer et on saute le reste).
