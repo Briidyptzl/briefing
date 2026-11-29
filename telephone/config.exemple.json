@@ -1,0 +1,16 @@
+{
+  "echo_nom": "Echo Dot",
+  "wifi_maison": "NomDuWifiDeLaMaison",
+  "nom_skill": "point de brest",
+  "volume_echo": 40,
+  "amazon_page": "amazon.fr",
+
+  "spotify_client_id": "",
+  "spotify_client_secret": "",
+  "spotify_playlist": "spotify:playlist:REMPLACER",
+  "playlist_nom_alexa": "ma playlist réveil",
+  "spotify_aleatoire": true,
+
+  "debit_voix": 0.95,
+  "github_token": ""
+}

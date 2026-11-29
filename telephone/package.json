@@ -1,0 +1,11 @@
+{
+  "name": "briefing-reveil",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Briefing et Spotify à l'arrêt de l'alarme du téléphone, sur l'Echo ou le téléphone.",
+  "main": "reveil.js",
+  "engines": { "node": ">=18" },
+  "dependencies": {
+    "alexa-remote2": "8.1.1"
+  }
+}

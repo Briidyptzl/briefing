@@ -1,0 +1,6 @@
+# Données personnelles du téléphone : jamais dans le dépôt
+telephone/config.json
+telephone/alexa-cookie.json
+telephone/spotify-jeton.json
+telephone/journal.log
+telephone/node_modules/
