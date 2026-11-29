@@ -9,6 +9,7 @@
   "spotify_playlist": "spotify:playlist:REMPLACER",
   "playlist_nom_alexa": "ma playlist réveil",
   "spotify_aleatoire": true,
+  "intro_secondes": 15,
 
   "debit_voix": 0.95,
   "voix_moteur": "com.google.android.tts",

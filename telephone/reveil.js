@@ -280,13 +280,38 @@ function sequenceAlexa(alexa, appareil, commandes) {
         alexa.sendSequenceCommand(appareil.serialNumber, sequence, null, (err, res) => (err ? ko(err) : ok(res))));
 }
 
+async function musiqueEcho(alexa, appareil) {
+    const nomEcho = CONFIG.echo_nom.toLowerCase();
+    const id = await jouerSpotify((d) => d.name.toLowerCase() === nomEcho).catch((e) => {
+        journal('Spotify sur l\'Echo impossible :', e.message);
+        return false;
+    });
+    if (id) return id;
+    // L'Echo n'apparaît pas toujours dans Spotify Connect : on demande alors à Alexa.
+    journal('Musique demandée à Alexa.');
+    await commandeAlexa(alexa, appareil, 'textCommand', `mets ${CONFIG.playlist_nom_alexa} sur spotify`);
+    return null;
+}
+
 async function surEcho(alexa, appareil, texte, agenda, audio) {
     journal('Lecture sur l\'Echo.');
     ecrireJson('etat.json', { mode: 'echo' });
     await notifier('l\'Echo');
+    await commandeAlexa(alexa, appareil, 'volume', CONFIG.volume_echo ?? 40);
+
+    // 1. Quelques secondes de musique pour se réveiller en douceur.
+    let idSpotify = null;
+    if (INTRO_MS() > 0) {
+        idSpotify = await musiqueEcho(alexa, appareil);
+        if (await introduction()) return;
+        if (idSpotify) await pauseSpotify(idSpotify);
+        else await commandeAlexa(alexa, appareil, 'deviceStop').catch(() => {});
+        await attendre(1000);
+    }
+
+    // 2. Bonjour, agenda, briefing.
     const accueil = agenda ? `Bonjour. ${agenda}` : 'Bonjour.';
     await sequenceAlexa(alexa, appareil, [
-        ['volume', CONFIG.volume_echo ?? 40],
         ...decouper(accueil, 240).map((m) => ['speak', m]),
         ['textCommand', `ouvre ${CONFIG.nom_skill || 'point de brest'}`],
     ]);
@@ -296,16 +321,8 @@ async function surEcho(alexa, appareil, texte, agenda, audio) {
     await patienter(secondes * 1000);
     verifierArret();
 
-    const nomEcho = CONFIG.echo_nom.toLowerCase();
-    const parSpotify = await jouerSpotify((d) => d.name.toLowerCase() === nomEcho).catch((e) => {
-        journal('Spotify sur l\'Echo impossible :', e.message);
-        return false;
-    });
-    if (!parSpotify) {
-        // L'Echo n'apparaît pas toujours dans Spotify Connect : on demande alors à Alexa.
-        journal('Musique demandée à Alexa.');
-        await commandeAlexa(alexa, appareil, 'textCommand', `mets ${CONFIG.playlist_nom_alexa} sur spotify`);
-    }
+    // 3. La musique reprend.
+    if (!(idSpotify && await reprendreSpotify(idSpotify))) await musiqueEcho(alexa, appareil);
 }
 
 // ---------- Spotify (API Web officielle, Premium) ----------
@@ -341,16 +358,48 @@ async function spotify(jeton, methode, route, corps) {
 }
 
 // Lance la playlist sur le premier appareil Spotify qui convient. Renvoie false si aucun.
+// Renvoie l'identifiant Spotify de l'appareil, ou false si aucun ne convient.
 async function jouerSpotify(convient) {
     const jeton = await spotifyJeton();
     const { devices } = await spotify(jeton, 'GET', '/me/player/devices');
     const appareil = devices.find(convient);
     if (!appareil) return false;
     const id = encodeURIComponent(appareil.id);
+    if (CONFIG.spotify_aleatoire) await spotify(jeton, 'PUT', `/me/player/shuffle?state=true&device_id=${id}`).catch(() => {});
     await spotify(jeton, 'PUT', `/me/player/play?device_id=${id}`, { context_uri: CONFIG.spotify_playlist });
-    if (CONFIG.spotify_aleatoire) await spotify(jeton, 'PUT', `/me/player/shuffle?state=true&device_id=${id}`);
     journal(`Spotify joue sur « ${appareil.name} ».`);
-    return true;
+    return id;
+}
+
+async function pauseSpotify(id) {
+    await spotify(await spotifyJeton(), 'PUT', `/me/player/pause?device_id=${id}`)
+        .catch((e) => journal('Pause Spotify :', e.message));
+}
+
+// Reprend la playlist là où l'introduction s'était arrêtée.
+async function reprendreSpotify(id) {
+    try {
+        await spotify(await spotifyJeton(), 'PUT', `/me/player/play?device_id=${id}`);
+        journal('Spotify reprend.');
+        return true;
+    } catch (e) {
+        journal('Reprise Spotify :', e.message);
+        return false;
+    }
+}
+
+const INTRO_MS = () => (CONFIG.intro_secondes ?? 15) * 1000;
+
+// Musique d'introduction : true si « Passer à la musique » a été touché pendant ce temps
+// (on laisse alors la musique jouer et on saute le reste).
+async function introduction() {
+    const fin = Date.now() + INTRO_MS();
+    while (Date.now() < fin) {
+        verifierArret();
+        if (passerDemande()) return true;
+        await attendre(500);
+    }
+    return false;
 }
 
 // ---------- Téléphone ----------
@@ -406,10 +455,38 @@ async function direSurTelephone(texte) {
     }
 }
 
+// Spotify n'apparaît comme appareil qu'une fois l'application ouverte.
+async function musiqueTelephone() {
+    await lancer('am', ['start', '-a', 'android.intent.action.VIEW', '-d', CONFIG.spotify_playlist]).catch(() => {});
+    for (let essai = 0; essai < 5; essai++) {
+        await attendre(3000);
+        try {
+            const id = await jouerSpotify((d) => d.type === 'Smartphone');
+            if (id) return id;
+        } catch (e) {
+            journal('Spotify sur le téléphone :', e.message);
+            return null; // compte non connecté ou refus : inutile d'insister
+        }
+    }
+    journal('Le téléphone n\'est pas apparu dans Spotify : la playlist est seulement ouverte.');
+    return null;
+}
+
 async function surTelephone(texte, agenda, audio) {
     journal('Lecture sur le téléphone.');
     ecrireJson('etat.json', { mode: 'telephone' });
     await notifier('le téléphone');
+
+    // 1. Quelques secondes de musique pour se réveiller en douceur.
+    let idSpotify = null;
+    if (INTRO_MS() > 0) {
+        idSpotify = await musiqueTelephone();
+        if (await introduction()) return;
+        if (idSpotify) await pauseSpotify(idSpotify);
+        await attendre(800);
+    }
+
+    // 2. Bonjour, agenda, briefing.
     const accueil = agenda ? `Bonjour. ${agenda}` : 'Bonjour.';
     if (audio) {
         await direSurTelephone(accueil);
@@ -420,18 +497,8 @@ async function surTelephone(texte, agenda, audio) {
     }
     verifierArret();
 
-    // Spotify n'apparaît comme appareil qu'une fois l'application ouverte.
-    await lancer('am', ['start', '-a', 'android.intent.action.VIEW', '-d', CONFIG.spotify_playlist]).catch(() => {});
-    for (let essai = 0; essai < 5; essai++) {
-        await attendre(3000);
-        try {
-            if (await jouerSpotify((d) => d.type === 'Smartphone')) return;
-        } catch (e) {
-            journal('Spotify sur le téléphone :', e.message);
-            return; // compte non connecté ou refus : inutile d'insister
-        }
-    }
-    journal('Le téléphone n\'est pas apparu dans Spotify : la playlist est seulement ouverte.');
+    // 3. La musique reprend.
+    if (!(idSpotify && await reprendreSpotify(idSpotify))) await musiqueTelephone();
 }
 
 // ---------- Scénarios ----------
