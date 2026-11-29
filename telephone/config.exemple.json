@@ -1,6 +1,6 @@
 {
   "echo_nom": "Echo Dot",
-  "wifi_maison": "NomDuWifiDeLaMaison",
+  "wifi_maison": "",
   "nom_skill": "point de brest",
   "volume_echo": 40,
   "amazon_page": "amazon.fr",

@@ -3,12 +3,24 @@
 Quand vous arrêtez l'alarme du téléphone :
 
 1. Le téléphone télécharge le briefing du jour (préparé vers 4 h 30 par la tâche Claude).
-2. **Si vous êtes sur le Wi-Fi de la maison et que l'Echo est en ligne** : l'Echo lit le briefing (skill « point de brest »), puis joue votre playlist Spotify.
-3. **Sinon** (absent, Echo débranché, Amazon injoignable) : le téléphone lit le briefing à voix haute, puis lance la playlist sur Spotify.
+2. **Si l'Echo est en ligne** : l'Echo lit le briefing (skill « point de brest »), puis joue votre playlist Spotify.
+3. **Sinon** (point d'accès coupé, téléphone loin de l'Echo, Amazon injoignable) : le téléphone lit le briefing à voix haute, puis lance la playlist sur Spotify.
 
 Le code est dans `telephone/reveil.js`. Il tourne dans **Termux** sur le téléphone, et **Tasker** le lance à l'arrêt de l'alarme.
 
 **Avertissement** : le pilotage de l'Echo passe par la bibliothèque non officielle `alexa-remote2`, qui utilise la connexion de votre compte Amazon comme le ferait l'application Alexa. Amazon ne le prévoit pas : ça peut cesser de marcher après un changement chez Amazon. Dans ce cas, le script bascule automatiquement sur le téléphone. Spotify passe par son API officielle (compte Premium).
+
+## L'Echo sur le point d'accès du téléphone
+
+Sans box à la maison, l'Echo se connecte au **point d'accès Wi-Fi du téléphone**. C'est ce qui décide de l'appareil utilisé : téléphone à côté de l'Echo et point d'accès allumé, l'Echo est en ligne et lit le briefing ; téléphone ailleurs ou point d'accès coupé, l'Echo est hors ligne et c'est le téléphone qui lit.
+
+Pour que l'Echo soit prêt au réveil :
+
+- **Laisser le point d'accès allumé la nuit**, téléphone en charge.
+- **Désactiver l'arrêt automatique du point d'accès** : Paramètres > Point d'accès mobile (ou Connexions > Point d'accès mobile et modem) > Paramètres avancés ou Configurer > décocher « Désactiver automatiquement » / « Arrêt automatique si aucun appareil connecté ».
+- L'Echo garde le nom et le mot de passe du point d'accès : ne pas les changer, sinon refaire la configuration Wi-Fi de l'Echo dans l'application Alexa (Appareils > Echo Dot > Réseau Wi-Fi).
+
+La musique de l'Echo passe alors par les **données mobiles** : environ 70 mégaoctets par heure d'écoute Spotify.
 
 ## 1. Installer les applications (une fois)
 
@@ -20,7 +32,7 @@ Depuis **F-Droid** (pas le Play Store : les trois doivent venir de la même sour
 
 Et **Tasker** depuis le Play Store.
 
-Réglages Android > Applications : pour **Termux** et **Tasker**, Batterie : **Non restreinte**. Pour **Termux:API**, autoriser la **Localisation** (nécessaire pour lire le nom du Wi-Fi).
+Réglages Android > Applications : pour **Termux** et **Tasker**, Batterie : **Non restreinte**.
 
 ## 2. Installer le code dans Termux (une fois)
 
@@ -50,7 +62,7 @@ Dans Termux : `nano config.json` (Ctrl+O pour enregistrer, Ctrl+X pour quitter).
 | Champ | Quoi mettre |
 |---|---|
 | `echo_nom` | Le nom exact de l'Echo, donné par `node reveil.js appareils` (étape 6) |
-| `wifi_maison` | Le nom du Wi-Fi de la maison. Vide (`""`) : pas de vérification |
+| `wifi_maison` | Laisser vide (`""`) quand l'Echo passe par le point d'accès du téléphone. Sinon, le nom du Wi-Fi de la maison : l'Echo n'est utilisé que si le téléphone y est connecté |
 | `nom_skill` | `point de brest` (le nom d'appel de la skill, voir [ALEXA.md](ALEXA.md)) |
 | `volume_echo` | Volume de l'Echo, de 0 à 100 |
 | `spotify_client_id`, `spotify_client_secret` | Copiés à l'étape 3 |
@@ -127,6 +139,7 @@ Tout est noté dans `~/briefing/telephone/journal.log` : `tail -30 ~/briefing/te
 | `pas encore connecté à Amazon` ou erreur d'authentification | Relancer `node reveil.js echo-connexion` |
 | `pas encore connecté à Spotify` ou `jeton Spotify refusé` | Relancer `node reveil.js spotify-connexion` |
 | `aucun appareil Alexa nommé…` | Corriger `echo_nom` avec le nom donné par `node reveil.js appareils` |
-| `Wi-Fi illisible` | Autoriser la localisation pour Termux:API, ou laisser `wifi_maison` vide |
+| `Wi-Fi illisible` | Laisser `wifi_maison` vide, ou autoriser la localisation pour Termux:API |
+| Rien ne sort de l'Echo, rien du téléphone | L'Echo venait de perdre le point d'accès mais Amazon le croyait encore en ligne (cela dure quelques minutes). Garder le point d'accès allumé la nuit (section suivante) |
 | L'Echo lance franceinfo | La skill n'est pas reconnue : voir [ALEXA.md](ALEXA.md), étape 2 |
 | La musique coupe la fin du briefing | Baisser `CARACTERES_PAR_SECONDE` en haut de `reveil.js` (par exemple 12) |
