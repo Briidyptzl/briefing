@@ -78,9 +78,9 @@ Dans Termux : `nano config.json` (Ctrl+O pour enregistrer, Ctrl+X pour quitter).
 | `echo_nom` | Le nom exact de l'Echo, donné par `node reveil.js appareils` (étape 6) |
 | `wifi_maison` | Laisser vide (`""`) quand l'Echo passe par le point d'accès du téléphone. Sinon, le nom du Wi-Fi de la maison : l'Echo n'est utilisé que si le téléphone y est connecté |
 | `nom_skill` | `point de brest` (le nom d'appel de la skill, voir [ALEXA.md](ALEXA.md)) |
-| `volume_echo` | Volume de la **musique** sur l'Echo, de 0 à 100 (30 par défaut, soit 3 sur l'échelle de 0 à 10 de l'application Alexa) |
+| `volume_echo` | Volume de la **musique** sur l'Echo, de 0 à 100 (40 par défaut, soit 4 sur l'échelle de 0 à 10 de l'application Alexa) |
 | `volume_voix_echo` | Volume de la **voix** (agenda, briefing) sur l'Echo. Absent : comme la musique |
-| `volume_telephone` | Volume de la **musique** sur le téléphone, de 0 à 100 (30 par défaut) |
+| `volume_telephone` | Volume de la **musique** sur le téléphone, de 0 à 100 (40 par défaut) |
 | `volume_voix_telephone` | Volume de la **voix** (agenda, briefing) sur le téléphone. Absent : comme la musique |
 | `musique_fond` | `true` (par défaut) : sur le téléphone, la musique continue plus bas pendant la voix. `false` : elle se met en pause puis reprend |
 | `volume_fond_telephone` | Volume de la musique pendant la voix, sur le téléphone (15 par défaut) |

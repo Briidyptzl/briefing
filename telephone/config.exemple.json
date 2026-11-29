@@ -2,7 +2,7 @@
   "echo_nom": "Echo Dot",
   "wifi_maison": "",
   "nom_skill": "point de brest",
-  "volume_echo": 30,
+  "volume_echo": 40,
   "volume_voix_echo": 30,
   "amazon_page": "amazon.fr",
 
@@ -13,7 +13,7 @@
   "intro_secondes": 50,
   "volume_depart": 10,
 
-  "volume_telephone": 30,
+  "volume_telephone": 40,
   "volume_voix_telephone": 30,
   "musique_fond": true,
   "volume_fond_telephone": 15,

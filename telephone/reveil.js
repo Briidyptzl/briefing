@@ -451,8 +451,8 @@ async function reprendreSpotify(id) {
 // Volumes, de 0 à 100 : musique, puis voix (agenda et briefing). La voix reprend
 // le volume de la musique si elle n'a pas son propre réglage.
 const VOLUMES = {
-    echo: () => ({ musique: CONFIG.volume_echo ?? 30, voix: CONFIG.volume_voix_echo ?? CONFIG.volume_echo ?? 30 }),
-    telephone: () => ({ musique: CONFIG.volume_telephone ?? 30, voix: CONFIG.volume_voix_telephone ?? CONFIG.volume_telephone ?? 30 }),
+    echo: () => ({ musique: CONFIG.volume_echo ?? 40, voix: CONFIG.volume_voix_echo ?? CONFIG.volume_echo ?? 40 }),
+    telephone: () => ({ musique: CONFIG.volume_telephone ?? 40, voix: CONFIG.volume_voix_telephone ?? CONFIG.volume_telephone ?? 40 }),
 };
 
 const INTRO_MS = () => (CONFIG.intro_secondes ?? 50) * 1000;
