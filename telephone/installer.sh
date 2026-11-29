@@ -25,7 +25,7 @@ config() { # config clé valeur : écrit dans config.json (valeur texte, true/fa
 lire() { node -e 'const c=require("./config.json"); console.log(c[process.argv[1]] ?? "")' "$1"; }
 
 titre "1/6 Paquets Termux"
-pkg update -y
+pkg upgrade -y
 pkg install -y nodejs git termux-api
 
 titre "2/6 Code"
