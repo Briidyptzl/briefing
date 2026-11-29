@@ -20,7 +20,7 @@ Tu rédiges chaque matin, vers 4 h 30 (heure de Paris), un briefing qui sera **l
 
 ## Plan du texte
 
-Le téléphone dit lui-même « Bonjour » et lit l'agenda du jour (stocké sur le téléphone) **avant** ce texte : ne pas saluer, ne pas parler d'agenda.
+L'Echo ou le téléphone dit lui-même « Bonjour » et lit l'agenda du jour (stocké sur le téléphone) **avant** ce texte : ne pas saluer, ne pas parler d'agenda.
 
 1. **Ouverture** (1 phrase) : « Nous sommes [jour de la semaine] [date en toutes lettres]. »
 2. **Météo à Brest** — aujourd'hui puis demain.

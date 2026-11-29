@@ -109,6 +109,72 @@ async function lireBriefing() {
     return (await r.text()).trim();
 }
 
+// ---------- Agenda (lu par Tasker, voir TELEPHONE.md section 8) ----------
+// Tasker écrit les rendez-vous dans un fichier : « titre|début en ms|journée entière »,
+// séparés par « § ». Termux n'a pas accès à l'agenda, Tasker si.
+
+const FICHIER_AGENDA = '/storage/emulated/0/Tasker/agenda.txt';
+const FUSEAU = 'Europe/Paris';
+
+const dateDuJour = (ms, fuseau) => new Date(ms).toLocaleDateString('fr-CA', { timeZone: fuseau }); // AAAA-MM-JJ
+
+function heureParlee(ms) {
+    const [h, m] = new Date(ms).toLocaleTimeString('fr-FR', { timeZone: FUSEAU, hour: '2-digit', minute: '2-digit' })
+        .split(':').map(Number);
+    const heures = h === 0 ? 'minuit' : h === 12 ? 'midi' : `${h} heure${h > 1 ? 's' : ''}`;
+    return m ? `${heures} ${m}` : heures;
+}
+
+function lireAgenda() {
+    const fichier = CONFIG.agenda_fichier || FICHIER_AGENDA;
+    let brut;
+    try {
+        if (dateDuJour(fs.statSync(fichier).mtimeMs, FUSEAU) !== dateDuJour(Date.now(), FUSEAU)) {
+            journal('Agenda : fichier pas mis à jour aujourd\'hui, ignoré.');
+            return null;
+        }
+        brut = fs.readFileSync(fichier, 'utf8').trim();
+    } catch (e) {
+        journal('Agenda illisible (Tasker configuré ? termux-setup-storage fait ?) :', e.message);
+        return null;
+    }
+    const aujourdhui = dateDuJour(Date.now(), FUSEAU);
+    const vus = new Set();
+    const rdv = brut.includes('%rdv') ? [] : brut.split('§').map((ligne) => {
+        const morceaux = ligne.trim().split('|');
+        const journee = morceaux.pop() === '1';
+        const debut = Number(morceaux.pop());
+        return { titre: morceaux.join('|').trim() || 'un rendez-vous sans titre', debut, journee };
+    }).filter((r) => {
+        if (!Number.isFinite(r.debut)) return false;
+        // Les journées entières sont enregistrées à minuit UTC.
+        if (dateDuJour(r.debut, r.journee ? 'UTC' : FUSEAU) !== aujourdhui) return false;
+        const cle = `${r.titre}|${r.debut}`;
+        if (vus.has(cle)) return false;
+        vus.add(cle);
+        return true;
+    }).sort((a, b) => (b.journee - a.journee) || (a.debut - b.debut));
+
+    if (rdv.length === 0) return 'Votre agenda est libre aujourd\'hui.';
+    const phrases = rdv.map((r) => (r.journee ? `Toute la journée : ${r.titre}.` : `À ${heureParlee(r.debut)}, ${r.titre}.`));
+    const annonce = rdv.length === 1 ? 'Aujourd\'hui, un rendez-vous.' : `Aujourd'hui, vous avez ${rdv.length} rendez-vous.`;
+    return [annonce, ...phrases].join(' ');
+}
+
+// Découpe un texte en morceaux d'au plus « max » caractères, entre deux phrases si possible.
+function decouper(texte, max) {
+    const morceaux = [];
+    let courant = '';
+    for (const phrase of texte.match(/[^.!?]+[.!?]*\s*/g) || [texte]) {
+        if ((courant + phrase).length > max && courant) { morceaux.push(courant.trim()); courant = ''; }
+        if (phrase.length > max) {
+            for (let i = 0; i < phrase.length; i += max) morceaux.push(phrase.slice(i, i + max).trim());
+        } else courant += phrase;
+    }
+    if (courant.trim()) morceaux.push(courant.trim());
+    return morceaux.filter(Boolean);
+}
+
 // ---------- Alexa (non officiel : alexa-remote2) ----------
 
 function connecterAlexa({ connexion = false } = {}) {
@@ -170,14 +236,35 @@ async function echoDisponible(alexa) {
     return appareil;
 }
 
-async function surEcho(alexa, appareil, texte) {
+// Envoie plusieurs commandes à l'Echo, exécutées l'une après l'autre.
+function sequenceAlexa(alexa, appareil, commandes) {
+    const noeuds = commandes.map(([commande, valeur]) => {
+        const noeud = alexa.createSequenceNode(commande, valeur, appareil.serialNumber);
+        // La bibliothèque met l'allemand par défaut : Alexa prononcerait le français à l'allemande.
+        if (noeud.operationPayload && 'locale' in noeud.operationPayload) noeud.operationPayload.locale = 'fr-FR';
+        return noeud;
+    });
+    const sequence = {
+        '@type': 'com.amazon.alexa.behaviors.model.Sequence',
+        startNode: { '@type': 'com.amazon.alexa.behaviors.model.SerialNode', name: null, nodesToExecute: noeuds },
+    };
+    return new Promise((ok, ko) =>
+        alexa.sendSequenceCommand(appareil.serialNumber, sequence, null, (err, res) => (err ? ko(err) : ok(res))));
+}
+
+async function surEcho(alexa, appareil, texte, agenda) {
     journal('Lecture sur l\'Echo.');
     ecrireJson('etat.json', { mode: 'echo' });
     await notifier('l\'Echo');
-    await commandeAlexa(alexa, appareil, 'volume', CONFIG.volume_echo ?? 40);
-    await commandeAlexa(alexa, appareil, 'textCommand', `ouvre ${CONFIG.nom_skill || 'point de brest'}`);
-    // On attend la fin de la lecture du briefing avant la musique.
-    const secondes = texte ? Math.ceil(texte.length / CARACTERES_PAR_SECONDE) + 8 : 15;
+    const accueil = agenda ? `Bonjour. ${agenda}` : 'Bonjour.';
+    await sequenceAlexa(alexa, appareil, [
+        ['volume', CONFIG.volume_echo ?? 40],
+        ...decouper(accueil, 240).map((m) => ['speak', m]),
+        ['textCommand', `ouvre ${CONFIG.nom_skill || 'point de brest'}`],
+    ]);
+    // On attend la fin de l'agenda et du briefing avant la musique.
+    const lu = accueil.length + (texte ? texte.length : 0);
+    const secondes = Math.ceil(lu / CARACTERES_PAR_SECONDE) + 12;
     await patienter(secondes * 1000);
     verifierArret();
 
@@ -274,11 +361,12 @@ async function direSurTelephone(texte) {
     }
 }
 
-async function surTelephone(texte) {
+async function surTelephone(texte, agenda) {
     journal('Lecture sur le téléphone.');
     ecrireJson('etat.json', { mode: 'telephone' });
     await notifier('le téléphone');
-    await direSurTelephone(texte || 'Le briefing de ce matin n\'a pas pu être récupéré.');
+    const accueil = agenda ? `Bonjour. ${agenda}` : 'Bonjour.';
+    await direSurTelephone(`${accueil}\n\n${texte || 'Le briefing de ce matin n\'a pas pu être récupéré.'}`);
     verifierArret();
 
     // Spotify n'apparaît comme appareil qu'une fois l'application ouverte.
@@ -318,13 +406,14 @@ async function deroulerReveil({ forcer } = {}) {
         journal('Briefing indisponible :', e.message);
         return null;
     });
+    const agenda = CONFIG.agenda === false ? null : lireAgenda();
 
     if (forcer !== 'telephone' && (forcer === 'echo' || await wifiMaison())) {
         try {
             const alexa = await avecDelai(connecterAlexa(), 45000, 'connexion à Amazon');
             const appareil = await echoDisponible(alexa);
             if (appareil) {
-                await surEcho(alexa, appareil, texte);
+                await surEcho(alexa, appareil, texte, agenda);
                 return;
             }
         } catch (e) {
@@ -332,7 +421,7 @@ async function deroulerReveil({ forcer } = {}) {
             journal('Echo inutilisable, repli sur le téléphone :', e.message);
         }
     }
-    await surTelephone(texte);
+    await surTelephone(texte, agenda);
 }
 
 // Bouton de la notification. tout = false : « Passer à la musique » ; true : « Arrêter ».

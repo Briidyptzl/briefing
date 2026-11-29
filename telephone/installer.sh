@@ -80,7 +80,12 @@ config echo_nom "${NOMS[$((REPONSE - 1))]}"
 demander "Volume de l'Echo (0 à 100)" "$(lire volume_echo)"; config volume_echo "$REPONSE"
 config wifi_maison ""
 
-titre "6/6 Lanceur pour Tasker"
+titre "6/6 Lanceur pour Tasker et accès à l'agenda"
+if [ ! -d "$HOME/storage" ]; then
+    echo "Autorisez Termux à accéder aux fichiers (pour lire l'agenda déposé par Tasker)."
+    termux-setup-storage
+    sleep 3
+fi
 mkdir -p "$HOME/.termux/tasker"
 cp reveil.sh "$HOME/.termux/tasker/reveil.sh"
 chmod +x "$HOME/.termux/tasker/reveil.sh"

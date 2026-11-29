@@ -1,6 +1,6 @@
 # Réveil par l'alarme du téléphone : briefing puis Spotify, sur l'Echo ou sur le téléphone
 
-Quand vous arrêtez une alarme du téléphone **nommée « Briefing »** (section 8) :
+Quand vous arrêtez une alarme du téléphone **nommée « Briefing »** (section 8), vous entendez « Bonjour », vos rendez-vous du jour (agenda du téléphone), puis le briefing et la musique :
 
 1. Le téléphone télécharge le briefing du jour (préparé vers 4 h 30 par la tâche Claude).
 2. **Si l'Echo est en ligne** : l'Echo lit le briefing (skill « point de brest »), puis joue votre playlist Spotify.
@@ -84,6 +84,7 @@ Dans Termux : `nano config.json` (Ctrl+O pour enregistrer, Ctrl+X pour quitter).
 | `debit_voix` | Vitesse de la voix du téléphone (1 = normale, 0.9 = plus posée) |
 | `voix_moteur` | `com.google.android.tts` : voix Google, plus naturelle que celle de Samsung (section « Voix »). Vide : moteur par défaut du téléphone |
 | `voix_hauteur` | Hauteur de la voix (1 = normale, 0.9 = un peu plus grave et chaleureuse) |
+| `agenda` | `false` pour ne pas lire l'agenda. Absent ou `true` : agenda lu |
 | `github_token` | Vide si le dépôt est public |
 
 Ces informations ne quittent pas le téléphone : `config.json` et les jetons sont exclus du dépôt.
@@ -151,9 +152,23 @@ Onglet **Tâches** :
 1. + > nom `Briefing armé` > action **Variables** > **Définir variable** : `%BriefingArme` à `1`.
 2. + > nom `Réveil` > actions, dans cet ordre :
    1. **Tâche** > **Si** : `%BriefingArme` ~ `1`
-   2. **Plugin** > **Termux:Tasker** > Configuration : Executable `reveil.sh`. Ne pas cocher « Wait for result » (la lecture dure plusieurs minutes).
-   3. **Variables** > **Effacer variable** : `%BriefingArme`
-   4. **Tâche** > **Fin si**
+   2. **Variables** > **Définir variable** : `%debut` à `%TIMEMS - 43200000`, cocher **Faire le calcul**.
+   3. **Variables** > **Définir variable** : `%fin` à `%TIMEMS + 86400000`, cocher **Faire le calcul**.
+   4. **Fichier** > **Requête SQL** (lit l'agenda du téléphone, tous comptes confondus) :
+      - Mode : **URI formatée**
+      - Fichier : `content://com.android.calendar/instances/when/%debut/%fin`
+      - Colonnes : `title,begin,allDay`
+      - Trier par : `begin`
+      - Séparateur de colonnes de sortie : `|`
+      - Variable tableau : `%rdv`
+   5. **Fichier** > **Écrire fichier** : Fichier `Tasker/agenda.txt`, Texte `%rdv(+§)`, ne pas cocher « Ajouter ».
+   6. **Plugin** > **Termux:Tasker** > Configuration : Executable `reveil.sh`. Ne pas cocher « Wait for result » (la lecture dure plusieurs minutes).
+   7. **Variables** > **Effacer variable** : `%BriefingArme`
+   8. **Tâche** > **Fin si**
+
+   Tasker demande l'accès à l'**Agenda** et aux **fichiers** à la première exécution : accepter. Sinon : Paramètres > Applications > Tasker > Autorisations.
+
+   Le script ne lit l'agenda que si ce fichier a été écrit le jour même : lors d'un `test-telephone` lancé à la main, il n'y a pas d'agenda tant que Tasker n'a pas tourné aujourd'hui. Pour l'essayer : lancer la tâche `Réveil` avec ▶ dans Tasker (après avoir mis `%BriefingArme` à 1 avec la tâche `Briefing armé`).
 
 ### Les profils
 
