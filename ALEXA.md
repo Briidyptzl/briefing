@@ -54,14 +54,19 @@ Supprimer ensuite l'ancienne alarme de 6 h 20 (**Plus** > **Alarmes et minuteurs
 
 Pour couper la musique plus tôt : « Alexa, stop ». Le briefing se lance quand même à la fin des 10 minutes. Pour l'entendre tout de suite : « Alexa, ouvre point de brest ».
 
-## Voix
+## Voix de Pierre et mise à jour de la skill (une fois)
 
-La skill lit le briefing avec la voix d'Alexa, un peu ralentie (débit 95 %) et avec une pause entre les paragraphes. Pour essayer une autre voix française, dans `skill/lambda_function.py`, en haut :
+Chaque matin, la tâche Claude enregistre le briefing avec la voix de **Pierre** (logiciel libre Piper) dans `briefing.mp3`. La skill joue ce fichier. S'il manque ou ne correspond pas au texte du jour, elle lit le texte avec la voix **Mathieu** d'Alexa.
 
-- `VOIX = "Lea"` (ou `"Celine"`, `"Mathieu"`), `VOIX = ""` pour revenir à la voix d'Alexa ;
-- `DEBIT = "90%"` pour plus lent, `"100%"` pour la vitesse normale.
+Dans la console Alexa (developer.amazon.com/alexa/console/ask > Point de Brest), trois réglages :
 
-Puis dans la console Alexa, onglet **Code** : recopier le fichier, **Save**, **Deploy**. À faire aussi une fois maintenant, pour la pause et le débit.
+1. Onglet **Build** > menu de gauche **Interfaces** (ou « Interfaces » sous « Build ») > activer **Audio Player** > **Save Interfaces** (en haut).
+2. Onglet **Build** > **Interaction Model** > **JSON Editor** : tout remplacer par le contenu de `skill/modele_interaction.json` > **Save** (ou Save Model) > **Build skill** (ou Build Model) et attendre « Build successful ».
+3. Onglet **Code** > `lambda_function.py` : tout remplacer par le contenu de `skill/lambda_function.py` > **Save** > **Deploy**.
+
+Pendant l'écoute : « Alexa, stop » arrête, « Alexa, reprends » repart là où elle s'était arrêtée.
+
+Réglages possibles en haut de `skill/lambda_function.py` (voix de secours) : `VOIX = "Mathieu"` (ou `"Lea"`, `"Celine"`, `""` pour la voix d'Alexa) et `DEBIT`. Ceux de Pierre (débit, pauses) sont en haut de `outils/audio.sh`.
 
 ## Essayer
 

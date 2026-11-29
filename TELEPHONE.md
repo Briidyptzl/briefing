@@ -200,6 +200,10 @@ Pendant la lecture, une notification **Point du matin** s'affiche, sur l'Echo co
 
 Sur le téléphone, la voix s'arrête aussitôt. Sur l'Echo, il faut compter quelques secondes ; « Alexa, stop » marche aussi.
 
+## Voix
+
+Le briefing est joué avec la voix de **Pierre**, enregistrée chaque matin par la tâche Claude (`briefing.mp3`), sur l'Echo comme sur le téléphone. « Bonjour » et l'agenda, qui restent sur le téléphone, sont dits par la voix du téléphone ou par celle d'Alexa. Si l'enregistrement du jour manque, le texte entier est lu par ces voix. `"audio": false` dans `config.json` désactive l'enregistrement.
+
 ## Voix plus naturelle sur le téléphone (une fois)
 
 La voix Google est plus naturelle que celle de Samsung :

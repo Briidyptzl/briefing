@@ -8,3 +8,5 @@ telephone/arret
 telephone/passer
 telephone/etat.json
 telephone/voix.pid
+telephone/briefing.mp3
+__pycache__/

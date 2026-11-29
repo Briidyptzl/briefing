@@ -19,7 +19,8 @@ const http = require('http');
 const crypto = require('crypto');
 const { execFile, spawn } = require('child_process');
 
-const URL_BRIEFING = 'https://api.github.com/repos/Briidyptzl/briefing/contents/briefing.txt?ref=claude/briefing';
+const URL_DEPOT = 'https://api.github.com/repos/Briidyptzl/briefing/contents/%s?ref=claude/briefing';
+const URL_MP3 = 'https://raw.githubusercontent.com/Briidyptzl/briefing/claude/briefing/briefing.mp3';
 const SPOTIFY_REDIRECTION = 'http://127.0.0.1:8888/callback';
 const CARACTERES_PAR_SECONDE = 13; // vitesse de lecture d'Alexa (débit 95 %), à ajuster
 
@@ -101,12 +102,36 @@ const retirerNotification = () => lancer('termux-notification-remove', [ID_NOTIF
 
 // ---------- Briefing ----------
 
-async function lireBriefing() {
+async function telechargerDepot(nom) {
     const headers = { Accept: 'application/vnd.github.raw', 'User-Agent': 'briefing-reveil' };
     if (CONFIG.github_token) headers.Authorization = 'Bearer ' + CONFIG.github_token;
-    const r = await fetch(URL_BRIEFING, { headers, signal: AbortSignal.timeout(15000) });
-    if (!r.ok) throw new Error(`GitHub a répondu ${r.status}`);
-    return (await r.text()).trim();
+    const r = await fetch(URL_DEPOT.replace('%s', nom), { headers, signal: AbortSignal.timeout(15000) });
+    if (!r.ok) throw new Error(`GitHub a répondu ${r.status} pour ${nom}`);
+    return r.text();
+}
+
+async function lireBriefing() {
+    return (await telechargerDepot('briefing.txt')).trim();
+}
+
+// Le briefing enregistré avec la voix de Pierre (outils/audio.sh), s'il correspond au texte du jour.
+// Renvoie { fichier, duree } une fois le MP3 téléchargé, sinon null.
+async function audioDuJour(texte) {
+    if (!texte || CONFIG.audio === false) return null;
+    try {
+        const info = JSON.parse(await telechargerDepot('audio.json'));
+        if (info.sha256 !== crypto.createHash('sha256').update(texte, 'utf8').digest('hex')) {
+            journal('Audio d\'un autre jour : lecture du texte.');
+            return null;
+        }
+        const r = await fetch(`${URL_MP3}?v=${info.sha256.slice(0, 16)}`, { signal: AbortSignal.timeout(30000) });
+        if (!r.ok) throw new Error(`MP3 : ${r.status}`);
+        fs.writeFileSync(chemin('briefing.mp3'), Buffer.from(await r.arrayBuffer()));
+        return { fichier: chemin('briefing.mp3'), duree: Number(info.duree) || 180 };
+    } catch (e) {
+        journal('Pas d\'audio, lecture du texte :', e.message);
+        return null;
+    }
 }
 
 // ---------- Agenda (lu par Tasker, voir TELEPHONE.md section 8) ----------
@@ -252,7 +277,7 @@ function sequenceAlexa(alexa, appareil, commandes) {
         alexa.sendSequenceCommand(appareil.serialNumber, sequence, null, (err, res) => (err ? ko(err) : ok(res))));
 }
 
-async function surEcho(alexa, appareil, texte, agenda) {
+async function surEcho(alexa, appareil, texte, agenda, audio) {
     journal('Lecture sur l\'Echo.');
     ecrireJson('etat.json', { mode: 'echo' });
     await notifier('l\'Echo');
@@ -263,8 +288,8 @@ async function surEcho(alexa, appareil, texte, agenda) {
         ['textCommand', `ouvre ${CONFIG.nom_skill || 'point de brest'}`],
     ]);
     // On attend la fin de l'agenda et du briefing avant la musique.
-    const lu = accueil.length + (texte ? texte.length : 0);
-    const secondes = Math.ceil(lu / CARACTERES_PAR_SECONDE) + 12;
+    const briefing = audio ? audio.duree + 3 : (texte ? texte.length : 0) / CARACTERES_PAR_SECONDE;
+    const secondes = Math.ceil(accueil.length / CARACTERES_PAR_SECONDE + briefing) + 12;
     await patienter(secondes * 1000);
     verifierArret();
 
@@ -342,7 +367,24 @@ function parler(args) {
     });
 }
 
+// Joue le MP3 sur le téléphone et attend la fin (ou un bouton de la notification).
+async function jouerSurTelephone(fichier) {
+    await lancer('termux-media-player', ['play', fichier]);
+    await attendre(1500);
+    for (;;) {
+        verifierArret();
+        if (passerDemande()) {
+            await lancer('termux-media-player', ['stop']).catch(() => {});
+            return;
+        }
+        const etat = await lancer('termux-media-player', ['info']).catch(() => '');
+        if (!/Playing/i.test(etat)) return;
+        await attendre(1000);
+    }
+}
+
 function couperVoix() {
+    lancer('termux-media-player', ['stop']).catch(() => {});
     const pid = Number(lireJson('voix.pid', 0));
     if (!pid) return;
     try { process.kill(-pid, 'SIGTERM'); } catch { /* déjà terminée */ }
@@ -361,12 +403,18 @@ async function direSurTelephone(texte) {
     }
 }
 
-async function surTelephone(texte, agenda) {
+async function surTelephone(texte, agenda, audio) {
     journal('Lecture sur le téléphone.');
     ecrireJson('etat.json', { mode: 'telephone' });
     await notifier('le téléphone');
     const accueil = agenda ? `Bonjour. ${agenda}` : 'Bonjour.';
-    await direSurTelephone(`${accueil}\n\n${texte || 'Le briefing de ce matin n\'a pas pu être récupéré.'}`);
+    if (audio) {
+        await direSurTelephone(accueil);
+        verifierArret();
+        await jouerSurTelephone(audio.fichier);
+    } else {
+        await direSurTelephone(`${accueil}\n\n${texte || 'Le briefing de ce matin n\'a pas pu être récupéré.'}`);
+    }
     verifierArret();
 
     // Spotify n'apparaît comme appareil qu'une fois l'application ouverte.
@@ -407,13 +455,14 @@ async function deroulerReveil({ forcer } = {}) {
         return null;
     });
     const agenda = CONFIG.agenda === false ? null : lireAgenda();
+    const audio = await audioDuJour(texte);
 
     if (forcer !== 'telephone' && (forcer === 'echo' || await wifiMaison())) {
         try {
             const alexa = await avecDelai(connecterAlexa(), 45000, 'connexion à Amazon');
             const appareil = await echoDisponible(alexa);
             if (appareil) {
-                await surEcho(alexa, appareil, texte, agenda);
+                await surEcho(alexa, appareil, texte, agenda, audio);
                 return;
             }
         } catch (e) {
@@ -421,7 +470,7 @@ async function deroulerReveil({ forcer } = {}) {
             journal('Echo inutilisable, repli sur le téléphone :', e.message);
         }
     }
-    await surTelephone(texte, agenda);
+    await surTelephone(texte, agenda, audio);
 }
 
 // Bouton de la notification. tout = false : « Passer à la musique » ; true : « Arrêter ».

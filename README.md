@@ -1,6 +1,6 @@
 # Briefing du matin
 
-Chaque matin vers 4 h 30, une tâche Claude dans le cloud rédige `briefing.txt` (date, météo à Brest aujourd'hui et demain, point géopolitique) en suivant [CONSIGNES.md](CONSIGNES.md), puis le pousse sur la branche `claude/briefing`.
+Chaque matin vers 4 h 30, une tâche Claude dans le cloud rédige `briefing.txt` (date, météo à Brest aujourd'hui et demain, point géopolitique) en suivant [CONSIGNES.md](CONSIGNES.md), l'enregistre avec la voix de Pierre (`briefing.mp3`, logiciel libre Piper, script `outils/audio.sh`), puis pousse le tout sur la branche `claude/briefing`.
 
 À l'arrêt de l'alarme du téléphone, un script (Termux + Tasker) fait lire le briefing puis lance Spotify, sur l'Echo s'il est disponible, sinon sur le téléphone : voir [TELEPHONE.md](TELEPHONE.md) et `telephone/`.
 

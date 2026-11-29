@@ -1,12 +1,13 @@
 # Consignes du briefing audio du matin
 
-Tu rédiges chaque matin, vers 4 h 30 (heure de Paris), un briefing qui sera **lu à voix haute** par la synthèse vocale d'un téléphone Android, puis diffusé sur une enceinte. L'auditeur vient de se réveiller : phrases courtes, ton clair, aucune mise en forme.
+Tu rédiges chaque matin, vers 4 h 30 (heure de Paris), un briefing qui sera **lu à voix haute** par une voix de synthèse, sur une enceinte Echo ou sur un téléphone. L'auditeur vient de se réveiller : phrases courtes, ton clair, aucune mise en forme.
 
 ## Résultat attendu
 
 1. `briefing.txt` à la racine : le texte du jour, en UTF-8, **en texte brut**.
 2. `archive/AAAA-MM-JJ.txt` : une copie, datée du jour (heure de Paris).
-3. Un commit poussé sur la branche **`claude/briefing`** (la créer si elle n'existe pas, toujours repartir de son dernier état). Message : `Briefing du AAAA-MM-JJ`. Le téléphone lit `briefing.txt` sur cette branche : il doit y être à jour avant 5 h 45.
+3. `briefing.mp3` et `audio.json` à la racine : le texte enregistré avec la voix de Pierre (section « Enregistrement audio »).
+4. Un commit poussé sur la branche **`claude/briefing`** (la créer si elle n'existe pas, toujours repartir de son dernier état), avec ces quatre fichiers. Message : `Briefing du AAAA-MM-JJ`. L'Echo et le téléphone lisent ces fichiers sur cette branche : ils doivent y être à jour avant 5 h 45.
 
 **Longueur impérative : 3 500 caractères au maximum** (au-delà, la synthèse vocale Android coupe le texte). Viser 2 800 caractères, soit 2 à 3 minutes d'écoute.
 
@@ -43,8 +44,21 @@ Ne retenir que des faits datés des dernières 24 heures, vérifiés sur au moin
 
 Ne jamais inventer : en cas de doute sur un chiffre ou un nom, le retirer.
 
+## Enregistrement audio
+
+Une fois `briefing.txt` relu et définitif (l'audio est lié au texte exact : toute modification après l'enregistrement le rend inutilisable), lancer depuis la racine du dépôt :
+
+```
+git show origin/main:outils/audio.sh > /tmp/audio.sh && bash /tmp/audio.sh briefing.txt
+```
+
+Le script installe Piper (synthèse vocale libre), télécharge la voix, puis écrit `briefing.mp3` et `audio.json`. Compter une minute. Il affiche la durée obtenue.
+
+Si le script échoue (réseau, installation) : publier quand même le texte, sans `briefing.mp3` ni `audio.json` du jour, et le signaler dans le compte rendu final. L'Echo et le téléphone liront alors le texte avec leur propre voix.
+
 ## Avant de pousser
 
 - Vérifier la longueur (`wc -m briefing.txt` ≤ 3 500).
 - Relire une fois à haute voix mentalement : aucune abréviation, aucun symbole.
+- Vérifier que `audio.json` vient d'être écrit (sa durée est affichée par le script).
 - Si une étape a échoué, le briefing est quand même publié avec les parties disponibles.
