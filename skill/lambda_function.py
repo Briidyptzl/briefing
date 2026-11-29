@@ -76,6 +76,7 @@ def jouer(response_builder, url, depart_ms=0):
 class LaunchHandler(AbstractRequestHandler):
     def can_handle(self, handler_input):
         return (is_request_type("LaunchRequest")(handler_input)
+                or is_intent_name("LireBriefingIntent")(handler_input)
                 or is_intent_name("AMAZON.FallbackIntent")(handler_input)
                 or is_intent_name("AMAZON.StartOverIntent")(handler_input))
 
