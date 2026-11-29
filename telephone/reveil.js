@@ -446,7 +446,7 @@ async function attendreLecture(jeton, idAppareil, autreQue) {
 async function titresPlaylist(jeton) {
     const idPlaylist = String(CONFIG.spotify_playlist).split(':').pop();
     const cache = lireJson('titres.json', null);
-    if (cache && cache.playlist === idPlaylist && Date.now() - cache.date < 24 * 3600 * 1000) return cache.titres;
+    if (cache && cache.playlist === idPlaylist && cache.titres.length && Date.now() - cache.date < 24 * 3600 * 1000) return cache.titres;
     const titres = [];
     let route = `/playlists/${idPlaylist}/tracks?limit=100&fields=next,items(track(uri,name,is_local,artists(name)))`;
     while (route && titres.length < 2000) {
@@ -458,7 +458,7 @@ async function titresPlaylist(jeton) {
         }
         route = page.next ? page.next.replace('https://api.spotify.com/v1', '') : null;
     }
-    ecrireJson('titres.json', { playlist: idPlaylist, date: Date.now(), titres });
+    if (titres.length) ecrireJson('titres.json', { playlist: idPlaylist, date: Date.now(), titres });
     return titres;
 }
 
@@ -468,7 +468,10 @@ const UN_SEUL_TITRE = () => CONFIG.musique_unique !== false;
 async function titreAuHasard(jeton) {
     try {
         const titres = await titresPlaylist(jeton || await spotifyJeton());
-        if (!titres.length) return null;
+        if (!titres.length) {
+            journal('Liste des titres illisible : Spotify la renvoie vide (playlist faite par Spotify ? utiliser une playlist créée par vous).');
+            return null;
+        }
         return { ...titres[crypto.randomInt(titres.length)], total: titres.length };
     } catch (e) {
         journal('Liste des titres illisible (refaire « node reveil.js spotify-connexion », ou playlist faite par Spotify) :', e.message.slice(0, 90));
