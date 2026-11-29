@@ -1,6 +1,6 @@
 # Réveil par l'alarme du téléphone : briefing puis Spotify, sur l'Echo ou sur le téléphone
 
-Quand vous arrêtez l'alarme du téléphone :
+Quand vous arrêtez une alarme du téléphone **nommée « Briefing »** (section 8) :
 
 1. Le téléphone télécharge le briefing du jour (préparé vers 4 h 30 par la tâche Claude).
 2. **Si l'Echo est en ligne** : l'Echo lit le briefing (skill « point de brest »), puis joue votre playlist Spotify.
@@ -121,21 +121,48 @@ Paramètres Android > Applications > Tasker > Autorisations > Autorisations supp
 
 ## 8. Le déclencheur Tasker : l'arrêt de l'alarme (une fois)
 
-Onglet **Tâches** > + > nom `Réveil` > action **Plugin** > **Termux:Tasker** > Configuration : Executable `reveil.sh`. Ne pas cocher « Wait for result » (la lecture dure plusieurs minutes).
+### Activer ou désactiver depuis l'Horloge : le mot « briefing »
 
-Onglet **Profils** > + > **Événement**, selon l'horloge du téléphone :
+Seules les alarmes dont le **nom contient « briefing »** lancent le réveil. Dans l'Horloge Samsung, ouvrir l'alarme > **Nom de l'alarme** :
 
-- **Samsung (Galaxy A57, application Horloge de Samsung)** : **Système** > **Intent reçu** > Action : `com.samsung.sec.android.clockpackage.alarm.ALARM_STOPPED_IN_ALERT`. Laisser les autres champs vides.
-- **Repli, si l'intent ne déclenche rien** (une mise à jour de One UI peut le supprimer) : **Interface utilisateur** > **Notification supprimée** > Application propriétaire : **Horloge**. Attention : la mise en répétition supprime aussi la notification, le briefing partirait dès la répétition.
+- `Briefing` (ou `Briefing semaine`, `Réveil briefing`…) : **activé** pour cette alarme ;
+- tout autre nom, ou aucun nom : **désactivé**, l'alarme sonne normalement.
+
+Pour couper la fonction le week-end, par exemple : une alarme `Briefing` du lundi au vendredi, une alarme sans nom le samedi et le dimanche.
+
+Le principe : quand une alarme sonne, l'Horloge affiche une notification avec son nom. Tasker y repère « briefing » et retient que cette alarme compte ; à son arrêt, il lance le réveil.
+
+### Les tâches
+
+Onglet **Tâches** :
+
+1. + > nom `Briefing armé` > action **Variables** > **Définir variable** : `%BriefingArme` à `1`.
+2. + > nom `Réveil` > actions, dans cet ordre :
+   1. **Tâche** > **Si** : `%BriefingArme` ~ `1`
+   2. **Plugin** > **Termux:Tasker** > Configuration : Executable `reveil.sh`. Ne pas cocher « Wait for result » (la lecture dure plusieurs minutes).
+   3. **Variables** > **Effacer variable** : `%BriefingArme`
+   4. **Tâche** > **Fin si**
+
+### Les profils
+
+Onglet **Profils** :
+
+1. + > **Événement** > **Interface utilisateur** > **Notification** : Application propriétaire **Horloge**, Titre `*briefing*`. Associer la tâche `Briefing armé`.
+   *Si l'essai 1 ne marche pas, mettre `*briefing*` dans le champ **Texte** au lieu de **Titre** : selon la version de One UI, le nom de l'alarme est dans l'un ou l'autre.*
+2. + > **Événement** > **Système** > **Intent reçu** > Action : `com.samsung.sec.android.clockpackage.alarm.ALARM_STOPPED_IN_ALERT`, autres champs vides. Associer la tâche `Réveil`.
+   *Repli, si cet intent ne déclenche rien (une mise à jour de One UI peut le supprimer) : **Interface utilisateur** > **Notification supprimée** > Application propriétaire **Horloge**. La mise en répétition supprime aussi la notification : le briefing partirait dès la répétition.*
 
 L'alarme doit être réglée dans l'application **Horloge** de Samsung, pas dans une autre application de réveil.
 
-Associer la tâche `Réveil`.
+### Essais
 
-Essais, avec une alarme réglée 2 minutes plus tard dans l'Horloge :
+Régler une alarme 3 minutes plus tard dans l'Horloge, nommée `Briefing`. Pour suivre ce qui se passe : Tasker > ⋮ > **Plus** > **Historique d'exécution** (activer « Historique » dans les préférences si besoin).
 
-1. **Arrêter** l'alarme (glisser la croix) : le briefing doit démarrer.
-2. Recommencer et appuyer sur **Répéter** : le briefing ne doit **pas** démarrer. S'il démarre, le signaler pour ajuster.
+1. **Arrêter** l'alarme (glisser la croix) : le briefing démarre. Dans l'historique : `Briefing armé` puis `Réveil`.
+2. Recommencer et appuyer sur **Répéter** : le briefing ne démarre **pas**. Il démarre quand on arrête l'alarme pour de bon.
+3. Recommencer avec une alarme **sans nom** et l'arrêter : rien ne se passe.
+
+En cas d'écart, noter le numéro de l'essai et ce que montre l'historique.
 
 ## En cas de problème
 
