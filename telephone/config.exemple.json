@@ -14,6 +14,8 @@
 
   "volume_telephone": 30,
   "volume_voix_telephone": 30,
+  "musique_fond": true,
+  "volume_fond_telephone": 15,
   "debit_voix": 0.95,
   "voix_moteur": "com.google.android.tts",
   "voix_hauteur": 1.0,

@@ -82,6 +82,8 @@ Dans Termux : `nano config.json` (Ctrl+O pour enregistrer, Ctrl+X pour quitter).
 | `volume_voix_echo` | Volume de la **voix** (agenda, briefing) sur l'Echo. Absent : comme la musique |
 | `volume_telephone` | Volume de la **musique** sur le téléphone, de 0 à 100 (30 par défaut) |
 | `volume_voix_telephone` | Volume de la **voix** (agenda, briefing) sur le téléphone. Absent : comme la musique |
+| `musique_fond` | `true` (par défaut) : sur le téléphone, la musique continue plus bas pendant la voix. `false` : elle se met en pause puis reprend |
+| `volume_fond_telephone` | Volume de la musique pendant la voix, sur le téléphone (15 par défaut) |
 | `spotify_client_id` | Copié à l'étape 3 |
 | `spotify_playlist` | Dans Spotify : playlist > ⋯ > Partager > Copier le lien. Le lien `https://open.spotify.com/playlist/ABC123?si=…` devient `spotify:playlist:ABC123` |
 | `playlist_nom_alexa` | Ce qu'on dirait à Alexa pour cette playlist, par exemple `ma playlist réveil`. Sert si l'Echo n'apparaît pas dans Spotify |
@@ -210,6 +212,8 @@ Sur le téléphone, la voix s'arrête aussitôt. Sur l'Echo, il faut compter que
 ## Voix
 
 Le briefing est joué avec la voix de **Pierre**, enregistrée chaque matin par la tâche Claude (`briefing.mp3`), sur l'Echo comme sur le téléphone. « Bonjour » et l'agenda, qui restent sur le téléphone, sont dits par la voix du téléphone ou par celle d'Alexa. Si l'enregistrement du jour manque, le texte entier est lu par ces voix. `"audio": false` dans `config.json` désactive l'enregistrement.
+
+Sur le téléphone, la musique continue en fond pendant la voix : la voix passe par le canal « alarme » d'Android, qui a son propre volume (`volume_voix_telephone`), et la musique baisse à `volume_fond_telephone`. Il faut le lecteur `play-audio` (`pkg install play-audio`, fait par l'installateur). Sur l'Echo, c'est impossible : il ne joue qu'un son à la fois, la musique se met donc en pause pendant la voix et reprend ensuite.
 
 ## Voix plus naturelle sur le téléphone (une fois)
 

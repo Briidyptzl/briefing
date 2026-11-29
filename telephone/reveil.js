@@ -417,14 +417,19 @@ async function introduction() {
 // Lance termux-tts-speak dans son propre groupe de processus et note son numéro
 // dans voix.pid, pour que les boutons puissent couper la voix (et elle seule).
 function parler(args) {
+    return processusCoupable('termux-tts-speak', args);
+}
+
+// Lance une commande coupable par les boutons de la notification (numéro noté dans voix.pid).
+function processusCoupable(commande, args) {
     return new Promise((ok, ko) => {
-        const voix = spawn('termux-tts-speak', args, { detached: true, stdio: 'ignore' });
+        const voix = spawn(commande, args, { detached: true, stdio: 'ignore' });
         fs.writeFileSync(chemin('voix.pid'), String(voix.pid));
         voix.on('error', ko);
         voix.on('exit', (code, signal) => {
             baisser('voix.pid');
             if (code === 0 || signal) ok(); // signal : coupée par un bouton
-            else ko(new Error(`termux-tts-speak a échoué (code ${code})`));
+            else ko(new Error(`${commande} a échoué (code ${code})`));
         });
     });
 }
@@ -454,15 +459,16 @@ function couperVoix() {
 
 // Lit le texte paragraphe par paragraphe : une pause naturelle entre chaque,
 // et les boutons de la notification agissent au plus tard à la fin du paragraphe en cours.
-async function direSurTelephone(texte) {
-    const args = ['-l', 'fr', '-n', 'FR', '-s', 'MUSIC', '-r', String(CONFIG.debit_voix ?? 0.95)];
+async function direSurTelephone(texte, flux = 'MUSIC') {
+    const args = ['-l', 'fr', '-n', 'FR', '-s', flux, '-r', String(CONFIG.debit_voix ?? 0.95)];
     if (CONFIG.voix_moteur) args.push('-e', CONFIG.voix_moteur);
     if (CONFIG.voix_hauteur) args.push('-p', String(CONFIG.voix_hauteur));
     for (const paragraphe of texte.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean)) {
         verifierArret();
-        if (passerDemande()) return;
+        if (passerDemande()) return true;
         await parler([...args, paragraphe]);
     }
+    return passerDemande(); // true si « Passer » a coupé le dernier paragraphe
 }
 
 // Spotify n'apparaît comme appareil qu'une fois l'application ouverte.
@@ -483,15 +489,17 @@ async function musiqueTelephone() {
 }
 
 // Volume « média » du téléphone, en pourcentage (Android compte en crans, souvent 15).
-async function volumeTelephone(pourcentage) {
+async function volumeTelephone(pourcentage, canal = 'music') {
     try {
-        const flux = JSON.parse(await lancer('termux-volume', [])).find((f) => f.stream === 'music');
+        const flux = JSON.parse(await lancer('termux-volume', [])).find((f) => f.stream === canal);
         const cran = Math.round((pourcentage / 100) * (flux ? flux.max_volume : 15));
-        await lancer('termux-volume', ['music', String(cran)]);
+        await lancer('termux-volume', [canal, String(cran)]);
     } catch (e) {
         journal('Volume du téléphone non réglé :', e.message);
     }
 }
+
+const commandePresente = (nom) => lancer('sh', ['-c', `command -v ${nom}`]).then(() => true, () => false);
 
 async function surTelephone(texte, agenda, audio) {
     journal('Lecture sur le téléphone.');
@@ -505,19 +513,40 @@ async function surTelephone(texte, agenda, audio) {
     if (INTRO_MS() > 0) {
         idSpotify = await musiqueTelephone();
         if (await introduction()) return;
-        if (idSpotify) await pauseSpotify(idSpotify);
-        await attendre(800);
     }
 
     // 2. Bonjour, agenda, briefing.
-    await volumeTelephone(volumes.voix);
     const accueil = agenda ? `Bonjour. ${agenda}` : 'Bonjour.';
-    if (audio) {
-        await direSurTelephone(accueil);
+    const briefing = texte || 'Le briefing de ce matin n\'a pas pu être récupéré.';
+    // Musique en fond : Spotify continue, plus bas, et la voix passe par le canal « alarme »,
+    // qui a son propre volume. Il faut le lecteur play-audio (pkg install play-audio).
+    const fond = idSpotify && CONFIG.musique_fond !== false && (!audio || await commandePresente('play-audio'));
+    if (fond) {
+        await volumeTelephone(CONFIG.volume_fond_telephone ?? 15);
+        await volumeTelephone(volumes.voix, 'alarm');
+        if (audio) {
+            const passe = await direSurTelephone(accueil, 'ALARM');
+            verifierArret();
+            if (!passe) await processusCoupable('play-audio', ['-s', 'alarm', audio.fichier]);
+            passerDemande();
+        } else {
+            await direSurTelephone(`${accueil}\n\n${briefing}`, 'ALARM');
+        }
         verifierArret();
-        await jouerSurTelephone(audio.fichier);
+        await volumeTelephone(volumes.musique);
+        return;
+    }
+
+    // Sans musique de fond : pause pendant la voix, puis reprise.
+    if (idSpotify) await pauseSpotify(idSpotify);
+    await attendre(800);
+    await volumeTelephone(volumes.voix);
+    if (audio) {
+        const passe = await direSurTelephone(accueil);
+        verifierArret();
+        if (!passe) await jouerSurTelephone(audio.fichier);
     } else {
-        await direSurTelephone(`${accueil}\n\n${texte || 'Le briefing de ce matin n\'a pas pu être récupéré.'}`);
+        await direSurTelephone(`${accueil}\n\n${briefing}`);
     }
     verifierArret();
 

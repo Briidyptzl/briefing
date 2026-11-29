@@ -26,7 +26,7 @@ lire() { node -e 'const c=require("./config.json"); console.log(c[process.argv[1
 
 titre "1/6 Paquets Termux"
 pkg upgrade -y
-pkg install -y nodejs git termux-api
+pkg install -y nodejs git termux-api play-audio
 
 titre "2/6 Code"
 if [ -d "$HOME/briefing/.git" ]; then git -C "$HOME/briefing" pull --ff-only
