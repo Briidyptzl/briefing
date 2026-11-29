@@ -297,13 +297,13 @@ async function musiqueEcho(alexa, appareil, { titreSeul = false } = {}) {
     if (id) return id;
     // L'Echo n'apparaît pas toujours dans Spotify Connect : on demande alors à Alexa.
     // Pour l'introduction, un titre précis tiré au hasard dans la playlist.
-    const titre = titreSeul && CONFIG.spotify_aleatoire ? await titreAuHasard() : null;
+    const titre = titreSeul && (CONFIG.spotify_aleatoire || UN_SEUL_TITRE()) ? await titreAuHasard() : null;
     if (titre) {
         journal(`Alexa : « ${titre.nom} », ${titre.artiste}.`);
         // « (feat. …) », « - Remastered 2011 »… gênent la reconnaissance : on les retire.
         const nom = titre.nom.replace(/\s*[([].*?[)\]]/g, '').replace(/\s+-\s+.*$/, '').trim() || titre.nom;
         await commandeAlexa(alexa, appareil, 'textCommand', `mets ${nom} de ${titre.artiste.split(',')[0]} sur spotify`);
-        return null;
+        return 'alexa';
     }
     journal('Musique demandée à Alexa.');
     await commandeAlexa(alexa, appareil, 'textCommand', `mets ${CONFIG.playlist_nom_alexa} sur spotify${CONFIG.spotify_aleatoire ? ' en mode aléatoire' : ''}`);
@@ -332,7 +332,8 @@ async function surEcho(alexa, appareil, texte, agenda, audio) {
         idSpotify = await musiqueEcho(alexa, appareil, { titreSeul: true });
         const reglerEcho = (v) => commandeAlexa(alexa, appareil, 'volume', v).catch((e) => journal('Volume de l\'Echo :', e.message));
         if (await introduction(reglerEcho, volumes.musique)) return;
-        if (idSpotify) await pauseSpotify(idSpotify);
+        if (idSpotify === 'alexa') await lecteurAlexa(alexa, appareil, 'pause');
+        else if (idSpotify) await pauseSpotify(idSpotify);
         else await commandeAlexa(alexa, appareil, 'deviceStop').catch(() => {});
         await attendre(1000);
     }
@@ -352,7 +353,8 @@ async function surEcho(alexa, appareil, texte, agenda, audio) {
 
     // 3. La musique reprend.
     if (volumes.voix !== volumes.musique) await commandeAlexa(alexa, appareil, 'volume', volumes.musique).catch(() => {});
-    if (!(idSpotify && await reprendreSpotify(idSpotify))) await musiqueEcho(alexa, appareil);
+    if (idSpotify === 'alexa') await lecteurAlexa(alexa, appareil, 'play');
+    else if (!(idSpotify && await reprendreSpotify(idSpotify)) && !UN_SEUL_TITRE()) await musiqueEcho(alexa, appareil);
 }
 
 // ---------- Spotify (API Web officielle, Premium) ----------
@@ -398,8 +400,15 @@ async function jouerSpotify(convient) {
     const corps = { context_uri: CONFIG.spotify_playlist };
     // Spotify commence toujours par le premier titre, même en aléatoire : on démarre la playlist
     // sur un titre tiré au hasard dans sa liste (l'Echo affiche alors le bon titre).
-    const titre = CONFIG.spotify_aleatoire ? await titreAuHasard(jeton) : null;
+    const titre = CONFIG.spotify_aleatoire || UN_SEUL_TITRE() ? await titreAuHasard(jeton) : null;
     const total = titre ? titre.total : 0;
+    if (titre && UN_SEUL_TITRE()) {
+        // Un seul titre pour le réveil : il joue jusqu'à sa fin, puis plus rien.
+        await spotify(jeton, 'PUT', `/me/player/repeat?state=off&device_id=${id}`).catch(() => {});
+        await spotify(jeton, 'PUT', `/me/player/play?device_id=${id}`, { uris: [titre.uri] });
+        journal(`Spotify joue sur « ${appareil.name} » : « ${titre.nom} », ${titre.artiste} (tiré parmi ${total}).`);
+        return id;
+    }
     if (titre) corps.offset = { uri: titre.uri };
     if (CONFIG.spotify_aleatoire) await spotify(jeton, 'PUT', `/me/player/shuffle?state=true&device_id=${id}`).catch(() => {});
     await spotify(jeton, 'PUT', `/me/player/play?device_id=${id}`, corps);
@@ -452,6 +461,9 @@ async function titresPlaylist(jeton) {
     ecrireJson('titres.json', { playlist: idPlaylist, date: Date.now(), titres });
     return titres;
 }
+
+// Un seul titre de la playlist au réveil (musique_unique), ou toute la playlist.
+const UN_SEUL_TITRE = () => CONFIG.musique_unique !== false;
 
 async function titreAuHasard(jeton) {
     try {
@@ -660,7 +672,7 @@ async function surTelephone(texte, agenda, audio) {
 
     // 3. La musique reprend.
     await volumeTelephone(volumes.musique);
-    if (!(idSpotify && await reprendreSpotify(idSpotify))) await musiqueTelephone();
+    if (!(idSpotify && await reprendreSpotify(idSpotify)) && !UN_SEUL_TITRE()) await musiqueTelephone();
 }
 
 // ---------- Scénarios ----------

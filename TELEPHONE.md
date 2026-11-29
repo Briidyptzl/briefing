@@ -87,6 +87,7 @@ Dans Termux : `nano config.json` (Ctrl+O pour enregistrer, Ctrl+X pour quitter).
 | `spotify_client_id` | Copié à l'étape 3 |
 | `spotify_playlist` | Dans Spotify : playlist > ⋯ > Partager > Copier le lien. Le lien `https://open.spotify.com/playlist/ABC123?si=…` devient `spotify:playlist:ABC123` |
 | `playlist_nom_alexa` | Ce qu'on dirait à Alexa pour cette playlist, par exemple `ma playlist réveil`. Sert si l'Echo n'apparaît pas dans Spotify |
+| `musique_unique` | `true` (par défaut) : un seul titre, tiré au hasard dans la playlist, sert de réveil ; il reprend après le briefing jusqu'à sa fin, puis plus de musique. `false` : toute la playlist |
 | `spotify_aleatoire` | `true` : chaque matin, un titre tiré au hasard dans la playlist ouvre le réveil, puis la playlist continue en aléatoire. Le script lit la liste des titres : il faut une playlist **créée par vous** (celles faites par Spotify, `37i9dQZF…`, sont illisibles) et la connexion Spotify refaite depuis cette version (`node reveil.js spotify-connexion`) |
 | `intro_secondes` | Secondes de musique avant « Bonjour » (50 par défaut, 0 pour aucune). Le volume monte progressivement de `volume_depart` (10 par défaut) jusqu'au volume de la musique, atteint aux deux tiers. La musique se met en pause pendant le briefing, puis reprend au même endroit |
 | `debit_voix` | Vitesse de la voix du téléphone (1 = normale, 0.9 = plus posée) |
