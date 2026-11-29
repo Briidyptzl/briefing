@@ -289,7 +289,7 @@ async function musiqueEcho(alexa, appareil) {
     if (id) return id;
     // L'Echo n'apparaît pas toujours dans Spotify Connect : on demande alors à Alexa.
     journal('Musique demandée à Alexa.');
-    await commandeAlexa(alexa, appareil, 'textCommand', `mets ${CONFIG.playlist_nom_alexa} sur spotify`);
+    await commandeAlexa(alexa, appareil, 'textCommand', `mets ${CONFIG.playlist_nom_alexa} sur spotify${CONFIG.spotify_aleatoire ? ' en mode aléatoire' : ''}`);
     return null;
 }
 
@@ -368,10 +368,30 @@ async function jouerSpotify(convient) {
     const appareil = devices.find(convient);
     if (!appareil) return false;
     const id = encodeURIComponent(appareil.id);
+    const corps = { context_uri: CONFIG.spotify_playlist };
+    // Spotify commence toujours par le premier titre, même en aléatoire : on part d'un titre au hasard.
+    const total = CONFIG.spotify_aleatoire ? await nombreDeTitres(jeton) : 0;
+    if (total > 1) corps.offset = { position: crypto.randomInt(total) };
     if (CONFIG.spotify_aleatoire) await spotify(jeton, 'PUT', `/me/player/shuffle?state=true&device_id=${id}`).catch(() => {});
-    await spotify(jeton, 'PUT', `/me/player/play?device_id=${id}`, { context_uri: CONFIG.spotify_playlist });
-    journal(`Spotify joue sur « ${appareil.name} ».`);
+    await spotify(jeton, 'PUT', `/me/player/play?device_id=${id}`, corps);
+    if (CONFIG.spotify_aleatoire) {
+        await spotify(jeton, 'PUT', `/me/player/shuffle?state=true&device_id=${id}`).catch(() => {});
+        // Nombre de titres inconnu (playlist faite par Spotify) : on saute au titre suivant, tiré au hasard.
+        if (!total) await spotify(jeton, 'POST', `/me/player/next?device_id=${id}`).catch(() => {});
+    }
+    journal(`Spotify joue sur « ${appareil.name} »${corps.offset ? ` (titre ${corps.offset.position + 1} sur ${total})` : ''}.`);
     return id;
+}
+
+async function nombreDeTitres(jeton) {
+    const idPlaylist = String(CONFIG.spotify_playlist).split(':').pop();
+    try {
+        const info = await spotify(jeton, 'GET', `/playlists/${idPlaylist}?fields=tracks.total`);
+        return (info && info.tracks && info.tracks.total) || 0;
+    } catch (e) {
+        journal('Nombre de titres inconnu :', e.message.slice(0, 80));
+        return 0;
+    }
 }
 
 async function pauseSpotify(id) {
