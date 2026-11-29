@@ -17,7 +17,7 @@ Sans box à la maison, l'Echo se connecte au **point d'accès Wi-Fi du télépho
 Pour que l'Echo soit prêt au réveil :
 
 - **Laisser le point d'accès allumé la nuit**, téléphone en charge.
-- **Désactiver l'arrêt automatique du point d'accès** : Paramètres > Point d'accès mobile (ou Connexions > Point d'accès mobile et modem) > Paramètres avancés ou Configurer > décocher « Désactiver automatiquement » / « Arrêt automatique si aucun appareil connecté ».
+- **Désactiver l'arrêt automatique du point d'accès** (Samsung Galaxy) : Paramètres > **Connexions** > **Point d'accès mobile et modem** > **Point d'accès mobile** > **⋮** (en haut à droite) > **Délai d'expiration** (ou Paramètres avancés > « Désactiver si aucun appareil connecté ») > **Jamais**.
 - L'Echo garde le nom et le mot de passe du point d'accès : ne pas les changer, sinon refaire la configuration Wi-Fi de l'Echo dans l'application Alexa (Appareils > Echo Dot > Réseau Wi-Fi).
 
 La musique de l'Echo passe alors par les **données mobiles** : environ 70 mégaoctets par heure d'écoute Spotify.
@@ -32,7 +32,9 @@ Depuis **F-Droid** (pas le Play Store : les trois doivent venir de la même sour
 
 Et **Tasker** depuis le Play Store.
 
-Réglages Android > Applications : pour **Termux** et **Tasker**, Batterie : **Non restreinte**.
+Réglages Android > Applications : pour **Termux**, **Termux:Tasker** et **Tasker**, Batterie : **Non restreinte**.
+
+Sur Samsung, en plus : Paramètres > **Batterie** > **Limites d'utilisation en arrière-plan** > **Applications jamais en veille** > ajouter **Termux**, **Termux:Tasker** et **Tasker**. Sans cela, One UI peut endormir Tasker la nuit et le briefing ne part pas.
 
 ## 2. Installer le code dans Termux (une fois)
 
@@ -123,12 +125,17 @@ Onglet **Tâches** > + > nom `Réveil` > action **Plugin** > **Termux:Tasker** >
 
 Onglet **Profils** > + > **Événement**, selon l'horloge du téléphone :
 
-- **Samsung** : **Système** > **Intent reçu** > Action : `com.samsung.sec.android.clockpackage.alarm.ALARM_STOPPED_IN_ALERT`
-- **Autres (Horloge Google…)** : **Interface utilisateur** > **Notification supprimée** > Application propriétaire : **Horloge**. Attention : la mise en répétition de l'alarme supprime aussi la notification ; si le briefing part dès la répétition, le signaler pour ajuster.
+- **Samsung (Galaxy A57, application Horloge de Samsung)** : **Système** > **Intent reçu** > Action : `com.samsung.sec.android.clockpackage.alarm.ALARM_STOPPED_IN_ALERT`. Laisser les autres champs vides.
+- **Repli, si l'intent ne déclenche rien** (une mise à jour de One UI peut le supprimer) : **Interface utilisateur** > **Notification supprimée** > Application propriétaire : **Horloge**. Attention : la mise en répétition supprime aussi la notification, le briefing partirait dès la répétition.
+
+L'alarme doit être réglée dans l'application **Horloge** de Samsung, pas dans une autre application de réveil.
 
 Associer la tâche `Réveil`.
 
-Essai : régler une alarme dans 2 minutes, l'arrêter, le briefing doit démarrer.
+Essais, avec une alarme réglée 2 minutes plus tard dans l'Horloge :
+
+1. **Arrêter** l'alarme (glisser la croix) : le briefing doit démarrer.
+2. Recommencer et appuyer sur **Répéter** : le briefing ne doit **pas** démarrer. S'il démarre, le signaler pour ajuster.
 
 ## En cas de problème
 
