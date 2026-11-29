@@ -236,6 +236,14 @@ function connecterAlexa({ connexion = false } = {}) {
     });
 }
 
+// Commande du lecteur de musique de l'Echo (play, pause, next, shuffle…).
+function lecteurAlexa(alexa, appareil, commande, valeur) {
+    return new Promise((ok) => alexa.sendCommand(appareil.serialNumber, commande, valeur, (err) => {
+        if (err) journal(`Lecteur de l'Echo (${commande}) :`, err.message || err);
+        ok();
+    }));
+}
+
 function commandeAlexa(alexa, appareil, commande, valeur) {
     return new Promise((ok, ko) =>
         alexa.sendSequenceCommand(appareil.serialNumber, commande, valeur, (err, res) => (err ? ko(err) : ok(res))));
@@ -290,6 +298,15 @@ async function musiqueEcho(alexa, appareil) {
     // L'Echo n'apparaît pas toujours dans Spotify Connect : on demande alors à Alexa.
     journal('Musique demandée à Alexa.');
     await commandeAlexa(alexa, appareil, 'textCommand', `mets ${CONFIG.playlist_nom_alexa} sur spotify${CONFIG.spotify_aleatoire ? ' en mode aléatoire' : ''}`);
+    if (CONFIG.spotify_aleatoire) {
+        // Alexa démarre souvent par le premier titre : on active l'aléatoire sur le lecteur
+        // de l'Echo, puis on passe au titre suivant, tiré au hasard.
+        await attendre(5000);
+        await lecteurAlexa(alexa, appareil, 'shuffle', true);
+        await attendre(1000);
+        await lecteurAlexa(alexa, appareil, 'next');
+        journal('Alexa : lecture aléatoire, titre suivant.');
+    }
     return null;
 }
 
