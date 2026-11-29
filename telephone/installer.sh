@@ -39,8 +39,18 @@ chmod 600 config.json
 titre "3/6 Spotify"
 echo "Il faut une application Spotify (TELEPHONE.md, étape 3) :"
 echo "developer.spotify.com/dashboard > Create app > Redirect URI : http://127.0.0.1:8888/callback > Web API."
-demander "Client ID" "$(lire spotify_client_id)"; config spotify_client_id "$REPONSE"
-demander "Client secret" "$(lire spotify_client_secret)"; config spotify_client_secret "$REPONSE"
+echo "Le Client ID est dans la fiche : Settings > Basic Information. 32 lettres et chiffres, sans @."
+while :; do
+    ACTUEL=$(lire spotify_client_id)
+    [[ "$ACTUEL" =~ ^[0-9a-fA-F]{32}$ ]] || ACTUEL=""
+    demander "Client ID" "$ACTUEL"
+    REPONSE=$(printf '%s' "$REPONSE" | tr -d '[:space:]')
+    [[ "$REPONSE" =~ ^[0-9a-fA-F]{32}$ ]] && break
+    echo "Ce n'est pas un Client ID (ni l'e-mail, ni le mot de passe) : recopier le code de 32 caractères."
+done
+[ "$REPONSE" = "$(lire spotify_client_id)" ] || CLIENT_CHANGE=1
+config spotify_client_id "$REPONSE"
+config spotify_client_secret ""   # inutile : connexion PKCE
 echo "Lien de la playlist du réveil (Spotify > playlist > ⋯ > Partager > Copier le lien)."
 demander "Lien" "$(lire spotify_playlist)"
 ID=$(printf '%s' "$REPONSE" | sed -E 's#.*playlist[/:]([A-Za-z0-9]+).*#\1#')
@@ -48,7 +58,7 @@ config spotify_playlist "spotify:playlist:$ID"
 demander "Nom de cette playlist pour Alexa (ce que vous lui diriez)" "$(lire playlist_nom_alexa)"; config playlist_nom_alexa "$REPONSE"
 demander "Lecture aléatoire ? (true/false)" "$(lire spotify_aleatoire)"; config spotify_aleatoire "$REPONSE"
 
-if [ ! -f spotify-jeton.json ]; then
+if [ ! -f spotify-jeton.json ] || [ "$CLIENT_CHANGE" = 1 ]; then
     echo "Connexion à Spotify : la page va s'ouvrir, connectez-vous et acceptez."
     node reveil.js spotify-connexion
 else echo "Spotify déjà connecté."; fi

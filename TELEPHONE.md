@@ -30,7 +30,7 @@ Après l'étape 1 (les applications), une seule commande dans Termux fait les é
 pkg install -y git && git clone https://github.com/Briidyptzl/briefing.git ~/briefing; bash ~/briefing/telephone/installer.sh
 ```
 
-Il faut avoir sous la main le Client ID et le Client secret de l'application Spotify (étape 3), et le lien de la playlist. L'installateur peut être relancé sans risque. Il reste ensuite à régler Tasker (section 8).
+Il faut avoir sous la main le Client ID de l'application Spotify (étape 3, pas de Client secret), et le lien de la playlist. L'installateur peut être relancé sans risque. Il reste ensuite à régler Tasker (section 8).
 
 ## 1. Installer les applications (une fois)
 
@@ -65,7 +65,7 @@ Pour récupérer plus tard une nouvelle version du code : `cd ~/briefing && git 
 
 1. **developer.spotify.com/dashboard**, connecté avec votre compte Spotify > **Create app**.
 2. Nom : `Réveil` ; description : au choix ; **Redirect URI** : `http://127.0.0.1:8888/callback` ; cocher **Web API** ; enregistrer.
-3. **Settings** : copier le **Client ID** et le **Client secret**.
+3. **Settings** > **Basic Information** : copier le **Client ID** (32 lettres et chiffres). Le Client secret est inutile.
 
 ## 4. Remplir `config.json` (une fois)
 
@@ -77,7 +77,7 @@ Dans Termux : `nano config.json` (Ctrl+O pour enregistrer, Ctrl+X pour quitter).
 | `wifi_maison` | Laisser vide (`""`) quand l'Echo passe par le point d'accès du téléphone. Sinon, le nom du Wi-Fi de la maison : l'Echo n'est utilisé que si le téléphone y est connecté |
 | `nom_skill` | `point de brest` (le nom d'appel de la skill, voir [ALEXA.md](ALEXA.md)) |
 | `volume_echo` | Volume de l'Echo, de 0 à 100 |
-| `spotify_client_id`, `spotify_client_secret` | Copiés à l'étape 3 |
+| `spotify_client_id` | Copié à l'étape 3 |
 | `spotify_playlist` | Dans Spotify : playlist > ⋯ > Partager > Copier le lien. Le lien `https://open.spotify.com/playlist/ABC123?si=…` devient `spotify:playlist:ABC123` |
 | `playlist_nom_alexa` | Ce qu'on dirait à Alexa pour cette playlist, par exemple `ma playlist réveil`. Sert si l'Echo n'apparaît pas dans Spotify |
 | `spotify_aleatoire` | `true` pour la lecture aléatoire |

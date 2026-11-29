@@ -14,6 +14,7 @@
 const fs = require('fs');
 const path = require('path');
 const http = require('http');
+const crypto = require('crypto');
 const { execFile } = require('child_process');
 
 const URL_BRIEFING = 'https://api.github.com/repos/Briidyptzl/briefing/contents/briefing.txt?ref=claude/briefing';
@@ -143,22 +144,23 @@ async function surEcho(alexa, appareil, texte) {
 
 // ---------- Spotify (API Web officielle, Premium) ----------
 
-function spotifyAuthBasique() {
-    return 'Basic ' + Buffer.from(`${CONFIG.spotify_client_id}:${CONFIG.spotify_client_secret}`).toString('base64');
-}
-
-async function spotifyJeton() {
-    const enregistre = lireJson('spotify-jeton.json', null);
-    if (!enregistre) throw new Error('pas encore connecté à Spotify : lancer « node reveil.js spotify-connexion »');
+// Connexion PKCE : seul le Client ID est nécessaire, pas de Client secret.
+async function spotifyJetonDemande(parametres) {
     const r = await fetch('https://accounts.spotify.com/api/token', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded', Authorization: spotifyAuthBasique() },
-        body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: enregistre.refresh_token }),
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ client_id: CONFIG.spotify_client_id, ...parametres }),
     });
     const j = await r.json();
     if (!r.ok) throw new Error('jeton Spotify refusé : ' + JSON.stringify(j));
     if (j.refresh_token) ecrireJson('spotify-jeton.json', { refresh_token: j.refresh_token });
     return j.access_token;
+}
+
+async function spotifyJeton() {
+    const enregistre = lireJson('spotify-jeton.json', null);
+    if (!enregistre) throw new Error('pas encore connecté à Spotify : lancer « node reveil.js spotify-connexion »');
+    return spotifyJetonDemande({ grant_type: 'refresh_token', refresh_token: enregistre.refresh_token });
 }
 
 async function spotify(jeton, methode, route, corps) {
@@ -236,22 +238,20 @@ async function echoConnexion() {
 
 function spotifyConnexion() {
     const portee = 'user-read-playback-state user-modify-playback-state';
+    const verificateur = crypto.randomBytes(48).toString('base64url');
+    const defi = crypto.createHash('sha256').update(verificateur).digest('base64url');
     const url = 'https://accounts.spotify.com/authorize?' + new URLSearchParams({
         response_type: 'code', client_id: CONFIG.spotify_client_id, scope: portee, redirect_uri: SPOTIFY_REDIRECTION,
+        code_challenge_method: 'S256', code_challenge: defi,
     });
     return new Promise((ok, ko) => {
         const serveur = http.createServer(async (req, res) => {
             const code = new URL(req.url, SPOTIFY_REDIRECTION).searchParams.get('code');
             if (!code) { res.end('En attente...'); return; }
             try {
-                const r = await fetch('https://accounts.spotify.com/api/token', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/x-www-form-urlencoded', Authorization: spotifyAuthBasique() },
-                    body: new URLSearchParams({ grant_type: 'authorization_code', code, redirect_uri: SPOTIFY_REDIRECTION }),
+                await spotifyJetonDemande({
+                    grant_type: 'authorization_code', code, redirect_uri: SPOTIFY_REDIRECTION, code_verifier: verificateur,
                 });
-                const j = await r.json();
-                if (!r.ok) throw new Error(JSON.stringify(j));
-                ecrireJson('spotify-jeton.json', { refresh_token: j.refresh_token });
                 res.end('Spotify connecté. Vous pouvez fermer cette page.');
                 console.log('Connexion à Spotify réussie, jeton enregistré dans spotify-jeton.json.');
                 serveur.close();
