@@ -54,6 +54,15 @@ Supprimer ensuite l'ancienne alarme de 6 h 20 (**Plus** > **Alarmes et minuteurs
 
 Pour couper la musique plus tôt : « Alexa, stop ». Le briefing se lance quand même à la fin des 10 minutes. Pour l'entendre tout de suite : « Alexa, ouvre point de brest ».
 
+## Voix
+
+La skill lit le briefing avec la voix d'Alexa, un peu ralentie (débit 95 %) et avec une pause entre les paragraphes. Pour essayer une autre voix française, dans `skill/lambda_function.py`, en haut :
+
+- `VOIX = "Lea"` (ou `"Celine"`, `"Mathieu"`), `VOIX = ""` pour revenir à la voix d'Alexa ;
+- `DEBIT = "90%"` pour plus lent, `"100%"` pour la vitesse normale.
+
+Puis dans la console Alexa, onglet **Code** : recopier le fichier, **Save**, **Deploy**. À faire aussi une fois maintenant, pour la pause et le débit.
+
 ## Essayer
 
 - « Alexa, ouvre point de brest » : le briefing doit commencer par « Nous sommes… ».

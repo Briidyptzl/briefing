@@ -9,17 +9,19 @@
 //   node reveil.js appareils           liste les appareils Alexa et Spotify
 //   node reveil.js test-echo           force la lecture sur l'Echo
 //   node reveil.js test-telephone      force la lecture sur le téléphone
+//   node reveil.js passer              coupe le briefing et passe à la musique (bouton de la notification)
+//   node reveil.js stop                arrête tout (bouton de la notification)
 'use strict';
 
 const fs = require('fs');
 const path = require('path');
 const http = require('http');
 const crypto = require('crypto');
-const { execFile } = require('child_process');
+const { execFile, spawn } = require('child_process');
 
 const URL_BRIEFING = 'https://api.github.com/repos/Briidyptzl/briefing/contents/briefing.txt?ref=claude/briefing';
 const SPOTIFY_REDIRECTION = 'http://127.0.0.1:8888/callback';
-const CARACTERES_PAR_SECONDE = 14; // vitesse de lecture d'Alexa, à ajuster
+const CARACTERES_PAR_SECONDE = 13; // vitesse de lecture d'Alexa (débit 95 %), à ajuster
 
 // ---------- Outils ----------
 
@@ -50,6 +52,52 @@ function avecDelai(promesse, ms, quoi) {
 }
 
 const CONFIG = lireJson('config.json');
+
+// ---------- Boutons de la notification : « Passer à la musique » et « Arrêter » ----------
+// Les boutons lancent « node reveil.js passer » ou « stop », qui posent un fichier drapeau
+// que le réveil en cours surveille.
+
+const DRAPEAU_ARRET = 'arret';
+const DRAPEAU_PASSER = 'passer';
+const ID_NOTIFICATION = 'point-du-matin';
+const drapeau = (f) => fs.existsSync(chemin(f));
+const lever = (f) => fs.writeFileSync(chemin(f), '');
+const baisser = (f) => fs.rmSync(chemin(f), { force: true });
+
+class Arret extends Error {}
+
+function verifierArret() {
+    if (drapeau(DRAPEAU_ARRET)) throw new Arret('arrêté depuis la notification');
+}
+
+// Renvoie true (une seule fois) si « Passer à la musique » a été touché.
+function passerDemande() {
+    if (!drapeau(DRAPEAU_PASSER)) return false;
+    baisser(DRAPEAU_PASSER);
+    return true;
+}
+
+// Attend, en surveillant les boutons ; s'arrête plus tôt sur « Passer à la musique ».
+async function patienter(ms) {
+    const fin = Date.now() + ms;
+    while (Date.now() < fin) {
+        verifierArret();
+        if (passerDemande()) return;
+        await attendre(500);
+    }
+}
+
+function notifier(ou) {
+    const action = (a) => `${process.execPath} ${__filename} ${a}`;
+    return lancer('termux-notification', [
+        '--id', ID_NOTIFICATION, '--title', 'Point du matin', '--content', `Lecture sur ${ou}`,
+        '--ongoing', '--priority', 'high', '--icon', 'record_voice_over',
+        '--button1', 'Passer à la musique', '--button1-action', action('passer'),
+        '--button2', 'Arrêter', '--button2-action', action('stop'),
+    ]).catch((e) => journal('Notification impossible (Termux:API installé ?) :', e.message));
+}
+
+const retirerNotification = () => lancer('termux-notification-remove', [ID_NOTIFICATION]).catch(() => {});
 
 // ---------- Briefing ----------
 
@@ -124,11 +172,14 @@ async function echoDisponible(alexa) {
 
 async function surEcho(alexa, appareil, texte) {
     journal('Lecture sur l\'Echo.');
+    ecrireJson('etat.json', { mode: 'echo' });
+    await notifier('l\'Echo');
     await commandeAlexa(alexa, appareil, 'volume', CONFIG.volume_echo ?? 40);
     await commandeAlexa(alexa, appareil, 'textCommand', `ouvre ${CONFIG.nom_skill || 'point de brest'}`);
     // On attend la fin de la lecture du briefing avant la musique.
     const secondes = texte ? Math.ceil(texte.length / CARACTERES_PAR_SECONDE) + 8 : 15;
-    await attendre(secondes * 1000);
+    await patienter(secondes * 1000);
+    verifierArret();
 
     const nomEcho = CONFIG.echo_nom.toLowerCase();
     const parSpotify = await jouerSpotify((d) => d.name.toLowerCase() === nomEcho).catch((e) => {
@@ -189,10 +240,46 @@ async function jouerSpotify(convient) {
 
 // ---------- Téléphone ----------
 
+// Lance termux-tts-speak dans son propre groupe de processus et note son numéro
+// dans voix.pid, pour que les boutons puissent couper la voix (et elle seule).
+function parler(args) {
+    return new Promise((ok, ko) => {
+        const voix = spawn('termux-tts-speak', args, { detached: true, stdio: 'ignore' });
+        fs.writeFileSync(chemin('voix.pid'), String(voix.pid));
+        voix.on('error', ko);
+        voix.on('exit', (code, signal) => {
+            baisser('voix.pid');
+            if (code === 0 || signal) ok(); // signal : coupée par un bouton
+            else ko(new Error(`termux-tts-speak a échoué (code ${code})`));
+        });
+    });
+}
+
+function couperVoix() {
+    const pid = Number(lireJson('voix.pid', 0));
+    if (!pid) return;
+    try { process.kill(-pid, 'SIGTERM'); } catch { /* déjà terminée */ }
+}
+
+// Lit le texte paragraphe par paragraphe : une pause naturelle entre chaque,
+// et les boutons de la notification agissent au plus tard à la fin du paragraphe en cours.
+async function direSurTelephone(texte) {
+    const args = ['-l', 'fr', '-n', 'FR', '-s', 'MUSIC', '-r', String(CONFIG.debit_voix ?? 0.95)];
+    if (CONFIG.voix_moteur) args.push('-e', CONFIG.voix_moteur);
+    if (CONFIG.voix_hauteur) args.push('-p', String(CONFIG.voix_hauteur));
+    for (const paragraphe of texte.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean)) {
+        verifierArret();
+        if (passerDemande()) return;
+        await parler([...args, paragraphe]);
+    }
+}
+
 async function surTelephone(texte) {
     journal('Lecture sur le téléphone.');
-    const parole = texte || 'Le briefing de ce matin n\'a pas pu être récupéré.';
-    await lancer('termux-tts-speak', ['-l', 'fr', '-r', String(CONFIG.debit_voix ?? 0.95), parole]);
+    ecrireJson('etat.json', { mode: 'telephone' });
+    await notifier('le téléphone');
+    await direSurTelephone(texte || 'Le briefing de ce matin n\'a pas pu être récupéré.');
+    verifierArret();
 
     // Spotify n'apparaît comme appareil qu'une fois l'application ouverte.
     await lancer('am', ['start', '-a', 'android.intent.action.VIEW', '-d', CONFIG.spotify_playlist]).catch(() => {});
@@ -210,7 +297,23 @@ async function surTelephone(texte) {
 
 // ---------- Scénarios ----------
 
-async function reveil({ forcer } = {}) {
+async function reveil(options = {}) {
+    baisser(DRAPEAU_ARRET);
+    baisser(DRAPEAU_PASSER);
+    try {
+        await deroulerReveil(options);
+    } catch (e) {
+        if (!(e instanceof Arret)) throw e;
+        journal('Arrêté depuis la notification.');
+    } finally {
+        await retirerNotification();
+        baisser('etat.json');
+        baisser(DRAPEAU_ARRET);
+        baisser(DRAPEAU_PASSER);
+    }
+}
+
+async function deroulerReveil({ forcer } = {}) {
     const texte = await lireBriefing().catch((e) => {
         journal('Briefing indisponible :', e.message);
         return null;
@@ -225,10 +328,30 @@ async function reveil({ forcer } = {}) {
                 return;
             }
         } catch (e) {
+            if (e instanceof Arret) throw e;
             journal('Echo inutilisable, repli sur le téléphone :', e.message);
         }
     }
     await surTelephone(texte);
+}
+
+// Bouton de la notification. tout = false : « Passer à la musique » ; true : « Arrêter ».
+async function bouton(tout) {
+    lever(tout ? DRAPEAU_ARRET : DRAPEAU_PASSER);
+    couperVoix();
+    if (lireJson('etat.json', {}).mode === 'echo') {
+        try {
+            const alexa = await avecDelai(connecterAlexa(), 30000, 'connexion à Amazon');
+            const appareil = alexa.find(CONFIG.echo_nom);
+            if (appareil) await commandeAlexa(alexa, appareil, 'deviceStop');
+        } catch (e) {
+            journal('Arrêt de l\'Echo impossible (dire « Alexa, stop ») :', e.message);
+        }
+    }
+    if (tout) {
+        await spotifyJeton().then((j) => spotify(j, 'PUT', '/me/player/pause')).catch(() => {});
+        await retirerNotification();
+    }
 }
 
 async function echoConnexion() {
@@ -297,6 +420,8 @@ async function nomsAlexa() {
 const actions = {
     'reveil': () => reveil(),
     'noms-alexa': nomsAlexa,
+    'passer': () => bouton(false),
+    'stop': () => bouton(true),
     'test-echo': () => reveil({ forcer: 'echo' }),
     'test-telephone': () => reveil({ forcer: 'telephone' }),
     'echo-connexion': echoConnexion,

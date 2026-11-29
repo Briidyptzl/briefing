@@ -81,7 +81,9 @@ Dans Termux : `nano config.json` (Ctrl+O pour enregistrer, Ctrl+X pour quitter).
 | `spotify_playlist` | Dans Spotify : playlist > ⋯ > Partager > Copier le lien. Le lien `https://open.spotify.com/playlist/ABC123?si=…` devient `spotify:playlist:ABC123` |
 | `playlist_nom_alexa` | Ce qu'on dirait à Alexa pour cette playlist, par exemple `ma playlist réveil`. Sert si l'Echo n'apparaît pas dans Spotify |
 | `spotify_aleatoire` | `true` pour la lecture aléatoire |
-| `debit_voix` | Vitesse de la voix du téléphone (1 = normale) |
+| `debit_voix` | Vitesse de la voix du téléphone (1 = normale, 0.9 = plus posée) |
+| `voix_moteur` | `com.google.android.tts` : voix Google, plus naturelle que celle de Samsung (section « Voix »). Vide : moteur par défaut du téléphone |
+| `voix_hauteur` | Hauteur de la voix (1 = normale, 0.9 = un peu plus grave et chaleureuse) |
 | `github_token` | Vide si le dépôt est public |
 
 Ces informations ne quittent pas le téléphone : `config.json` et les jetons sont exclus du dépôt.
@@ -173,6 +175,30 @@ Régler une alarme 3 minutes plus tard dans l'Horloge, nommée `Briefing`. Pour 
 3. Recommencer avec une alarme **sans nom** et l'arrêter : rien ne se passe.
 
 En cas d'écart, noter le numéro de l'essai et ce que montre l'historique.
+
+## Arrêter le point du matin
+
+Pendant la lecture, une notification **Point du matin** s'affiche, sur l'Echo comme sur le téléphone, avec deux boutons :
+
+- **Passer à la musique** : coupe le briefing et lance Spotify tout de suite ;
+- **Arrêter** : coupe le briefing, et la musique si elle a commencé.
+
+Sur le téléphone, la voix s'arrête aussitôt. Sur l'Echo, il faut compter quelques secondes ; « Alexa, stop » marche aussi.
+
+## Voix plus naturelle sur le téléphone (une fois)
+
+La voix Google est plus naturelle que celle de Samsung :
+
+1. Play Store : installer ou mettre à jour **Services vocaux de Google** (« Speech Services by Google »).
+2. Paramètres > **Gestion globale** > **Langue** (ou « Langue et saisie ») > **Synthèse vocale** :
+   - **Moteur préféré** : **Services vocaux de Google** ;
+   - ⚙ à côté du moteur > **Installer les données vocales** > **Français (France)** > télécharger, puis choisir la voix qui vous plaît (elles sont numérotées, essayer chacune avec ▶) ;
+   - **Débit** et **Ton** : un cran sous le milieu donnent une voix plus posée.
+3. Dans `config.json`, laisser `"voix_moteur": "com.google.android.tts"`.
+
+Essai : `node reveil.js test-telephone`, puis **Passer à la musique** dès que la voix vous convient.
+
+Pour la voix de l'Echo, voir [ALEXA.md](ALEXA.md), « Voix ».
 
 ## En cas de problème
 

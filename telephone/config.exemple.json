@@ -11,5 +11,7 @@
   "spotify_aleatoire": true,
 
   "debit_voix": 0.95,
+  "voix_moteur": "com.google.android.tts",
+  "voix_hauteur": 1.0,
   "github_token": ""
 }
