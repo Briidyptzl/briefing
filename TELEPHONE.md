@@ -1,6 +1,6 @@
 # Réveil par l'alarme du téléphone : briefing puis Spotify, sur l'Echo ou sur le téléphone
 
-Quand vous arrêtez une alarme du téléphone **nommée « Briefing »** (section 8) :
+Quand vous arrêtez une alarme du téléphone **nommée « Briefing »** (section 8), vous entendez 40 secondes de musique, « Bonjour », vos rendez-vous du jour (agenda du téléphone), le briefing, puis la musique reprend :
 
 1. Le téléphone télécharge le briefing du jour (préparé vers 4 h 30 par la tâche Claude).
 2. **Si l'Echo est en ligne** : l'Echo lit le briefing (skill « point de brest »), puis joue votre playlist Spotify.
@@ -22,6 +22,16 @@ Pour que l'Echo soit prêt au réveil :
 
 La musique de l'Echo passe alors par les **données mobiles** : environ 70 mégaoctets par heure d'écoute Spotify.
 
+## Installation rapide
+
+Après l'étape 1 (les applications), une seule commande dans Termux fait les étapes 2 à 7 en posant les questions une par une :
+
+```
+pkg install -y git && git clone https://github.com/Briidyptzl/briefing.git ~/briefing; bash ~/briefing/telephone/installer.sh
+```
+
+Il faut avoir sous la main le Client ID de l'application Spotify (étape 3, pas de Client secret), et le lien de la playlist. L'installateur peut être relancé sans risque. Il reste ensuite à régler Tasker (section 8).
+
 ## 1. Installer les applications (une fois)
 
 Depuis **F-Droid** (pas le Play Store : les trois doivent venir de la même source) :
@@ -33,6 +43,8 @@ Depuis **F-Droid** (pas le Play Store : les trois doivent venir de la même sour
 Et **Tasker** depuis le Play Store.
 
 Réglages Android > Applications : pour **Termux**, **Termux:Tasker** et **Tasker**, Batterie : **Non restreinte**.
+
+Pour **Termux**, en plus : Autorisations > **Fichiers et contenus multimédias** > **Autoriser la gestion de tous les fichiers**. Sans cela, Termux ne peut pas lire l'agenda déposé par Tasker (`EACCES: permission denied` dans le journal).
 
 Sur Samsung, en plus : Paramètres > **Batterie** > **Limites d'utilisation en arrière-plan** > **Applications jamais en veille** > ajouter **Termux**, **Termux:Tasker** et **Tasker**. Sans cela, One UI peut endormir Tasker la nuit et le briefing ne part pas.
 
@@ -55,7 +67,7 @@ Pour récupérer plus tard une nouvelle version du code : `cd ~/briefing && git 
 
 1. **developer.spotify.com/dashboard**, connecté avec votre compte Spotify > **Create app**.
 2. Nom : `Réveil` ; description : au choix ; **Redirect URI** : `http://127.0.0.1:8888/callback` ; cocher **Web API** ; enregistrer.
-3. **Settings** : copier le **Client ID** et le **Client secret**.
+3. **Settings** > **Basic Information** : copier le **Client ID** (32 lettres et chiffres). Le Client secret est inutile.
 
 ## 4. Remplir `config.json` (une fois)
 
@@ -66,12 +78,22 @@ Dans Termux : `nano config.json` (Ctrl+O pour enregistrer, Ctrl+X pour quitter).
 | `echo_nom` | Le nom exact de l'Echo, donné par `node reveil.js appareils` (étape 6) |
 | `wifi_maison` | Laisser vide (`""`) quand l'Echo passe par le point d'accès du téléphone. Sinon, le nom du Wi-Fi de la maison : l'Echo n'est utilisé que si le téléphone y est connecté |
 | `nom_skill` | `point de brest` (le nom d'appel de la skill, voir [ALEXA.md](ALEXA.md)) |
-| `volume_echo` | Volume de l'Echo, de 0 à 100 |
-| `spotify_client_id`, `spotify_client_secret` | Copiés à l'étape 3 |
+| `volume_echo` | Volume de la **musique** sur l'Echo, de 0 à 100 (30 par défaut) |
+| `volume_voix_echo` | Volume de la **voix** (agenda, briefing) sur l'Echo. Absent : comme la musique |
+| `volume_telephone` | Volume de la **musique** sur le téléphone, de 0 à 100 (30 par défaut) |
+| `volume_voix_telephone` | Volume de la **voix** (agenda, briefing) sur le téléphone. Absent : comme la musique |
+| `musique_fond` | `true` (par défaut) : sur le téléphone, la musique continue plus bas pendant la voix. `false` : elle se met en pause puis reprend |
+| `volume_fond_telephone` | Volume de la musique pendant la voix, sur le téléphone (15 par défaut) |
+| `spotify_client_id` | Copié à l'étape 3 |
 | `spotify_playlist` | Dans Spotify : playlist > ⋯ > Partager > Copier le lien. Le lien `https://open.spotify.com/playlist/ABC123?si=…` devient `spotify:playlist:ABC123` |
 | `playlist_nom_alexa` | Ce qu'on dirait à Alexa pour cette playlist, par exemple `ma playlist réveil`. Sert si l'Echo n'apparaît pas dans Spotify |
 | `spotify_aleatoire` | `true` pour la lecture aléatoire |
-| `debit_voix` | Vitesse de la voix du téléphone (1 = normale) |
+| `intro_secondes` | Secondes de musique avant « Bonjour » (40 par défaut, 0 pour aucune). La musique se met en pause pendant le briefing, puis reprend au même endroit |
+| `debit_voix` | Vitesse de la voix du téléphone (1 = normale, 0.9 = plus posée) |
+| `voix_moteur` | `com.google.android.tts` : voix Google, plus naturelle que celle de Samsung (section « Voix »). Vide : moteur par défaut du téléphone |
+| `voix_hauteur` | Hauteur de la voix (1 = normale, 0.9 = un peu plus grave et chaleureuse) |
+| `agenda` | `false` pour ne pas lire l'agenda. Absent ou `true` : agenda lu |
+| `agenda_ignorer` | Entrées d'agenda à taire, par le début de leur titre. Par défaut `["^Semaine \\d+"]` (numéros de semaine). Exemple : `["^Semaine \\d+", "^Anniversaire"]` |
 | `github_token` | Vide si le dépôt est public |
 
 Ces informations ne quittent pas le téléphone : `config.json` et les jetons sont exclus du dépôt.
@@ -139,9 +161,23 @@ Onglet **Tâches** :
 1. + > nom `Briefing armé` > action **Variables** > **Définir variable** : `%BriefingArme` à `1`.
 2. + > nom `Réveil` > actions, dans cet ordre :
    1. **Tâche** > **Si** : `%BriefingArme` ~ `1`
-   2. **Plugin** > **Termux:Tasker** > Configuration : Executable `reveil.sh`. Ne pas cocher « Wait for result » (la lecture dure plusieurs minutes).
-   3. **Variables** > **Effacer variable** : `%BriefingArme`
-   4. **Tâche** > **Fin si**
+   2. **Variables** > **Définir variable** : `%debut` à `%TIMEMS - 43200000`, cocher **Faire le calcul**.
+   3. **Variables** > **Définir variable** : `%fin` à `%TIMEMS + 86400000`, cocher **Faire le calcul**.
+   4. **Fichier** > **Requête SQL** (lit l'agenda du téléphone, tous comptes confondus) :
+      - Mode : **URI formatée**
+      - Fichier : `content://com.android.calendar/instances/when/%debut/%fin`
+      - Colonnes : `title,begin,allDay`
+      - Trier par : `begin`
+      - Séparateur de colonnes de sortie : `|`
+      - Variable tableau : `%rdv`
+   5. **Fichier** > **Écrire fichier** : Fichier `Tasker/agenda.txt`, Texte `%rdv(+§)`, ne pas cocher « Ajouter ».
+   6. **Plugin** > **Termux:Tasker** > Configuration : Executable `reveil.sh`. Ne pas cocher « Wait for result » (la lecture dure plusieurs minutes).
+   7. **Variables** > **Effacer variable** : `%BriefingArme`
+   8. **Tâche** > **Fin si**
+
+   Tasker demande l'accès à l'**Agenda** et aux **fichiers** à la première exécution : accepter. Sinon : Paramètres > Applications > Tasker > Autorisations.
+
+   Le script ne lit l'agenda que si ce fichier a été écrit le jour même : lors d'un `test-telephone` lancé à la main, il n'y a pas d'agenda tant que Tasker n'a pas tourné aujourd'hui. Pour l'essayer : lancer la tâche `Réveil` avec ▶ dans Tasker (après avoir mis `%BriefingArme` à 1 avec la tâche `Briefing armé`).
 
 ### Les profils
 
@@ -163,6 +199,36 @@ Régler une alarme 3 minutes plus tard dans l'Horloge, nommée `Briefing`. Pour 
 3. Recommencer avec une alarme **sans nom** et l'arrêter : rien ne se passe.
 
 En cas d'écart, noter le numéro de l'essai et ce que montre l'historique.
+
+## Arrêter le point du matin
+
+Pendant la lecture, une notification **Point du matin** s'affiche, sur l'Echo comme sur le téléphone, avec deux boutons :
+
+- **Passer à la musique** : coupe le briefing et lance Spotify tout de suite (pendant les 40 secondes d'introduction : la musique continue, sans briefing) ;
+- **Arrêter** : coupe le briefing, et la musique si elle a commencé.
+
+Sur le téléphone, la voix s'arrête aussitôt. Sur l'Echo, il faut compter quelques secondes ; « Alexa, stop » marche aussi.
+
+## Voix
+
+Le briefing est joué avec la voix de **Pierre**, enregistrée chaque matin par la tâche Claude (`briefing.mp3`), sur l'Echo comme sur le téléphone. « Bonjour » et l'agenda, qui restent sur le téléphone, sont dits par la voix du téléphone ou par celle d'Alexa. Si l'enregistrement du jour manque, le texte entier est lu par ces voix. `"audio": false` dans `config.json` désactive l'enregistrement.
+
+Sur le téléphone, la musique continue en fond pendant la voix : la voix passe par le canal « alarme » d'Android, qui a son propre volume (`volume_voix_telephone`), et la musique baisse à `volume_fond_telephone`. Il faut le lecteur `play-audio` (`pkg install play-audio`, fait par l'installateur). Sur l'Echo, c'est impossible : il ne joue qu'un son à la fois, la musique se met donc en pause pendant la voix et reprend ensuite.
+
+## Voix plus naturelle sur le téléphone (une fois)
+
+La voix Google est plus naturelle que celle de Samsung :
+
+1. Play Store : installer ou mettre à jour **Services vocaux de Google** (« Speech Services by Google »).
+2. Paramètres > **Gestion globale** > **Langue** (ou « Langue et saisie ») > **Synthèse vocale** :
+   - **Moteur préféré** : **Services vocaux de Google** ;
+   - ⚙ à côté du moteur > **Installer les données vocales** > **Français (France)** > télécharger, puis choisir la voix qui vous plaît (elles sont numérotées, essayer chacune avec ▶) ;
+   - **Débit** et **Ton** : un cran sous le milieu donnent une voix plus posée.
+3. Dans `config.json`, laisser `"voix_moteur": "com.google.android.tts"`.
+
+Essai : `node reveil.js test-telephone`, puis **Passer à la musique** dès que la voix vous convient.
+
+Pour la voix de l'Echo, voir [ALEXA.md](ALEXA.md), « Voix ».
 
 ## En cas de problème
 

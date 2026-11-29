@@ -2,15 +2,23 @@
   "echo_nom": "Echo Dot",
   "wifi_maison": "",
   "nom_skill": "point de brest",
-  "volume_echo": 40,
+  "volume_echo": 30,
+  "volume_voix_echo": 30,
   "amazon_page": "amazon.fr",
 
   "spotify_client_id": "",
-  "spotify_client_secret": "",
   "spotify_playlist": "spotify:playlist:REMPLACER",
   "playlist_nom_alexa": "ma playlist réveil",
   "spotify_aleatoire": true,
+  "intro_secondes": 40,
 
+  "volume_telephone": 30,
+  "volume_voix_telephone": 30,
+  "musique_fond": true,
+  "volume_fond_telephone": 15,
   "debit_voix": 0.95,
+  "voix_moteur": "com.google.android.tts",
+  "voix_hauteur": 1.0,
+  "agenda_ignorer": ["^Semaine \\d+"],
   "github_token": ""
 }

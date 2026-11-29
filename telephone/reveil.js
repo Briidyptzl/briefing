@@ -9,16 +9,20 @@
 //   node reveil.js appareils           liste les appareils Alexa et Spotify
 //   node reveil.js test-echo           force la lecture sur l'Echo
 //   node reveil.js test-telephone      force la lecture sur le téléphone
+//   node reveil.js passer              coupe le briefing et passe à la musique (bouton de la notification)
+//   node reveil.js stop                arrête tout (bouton de la notification)
 'use strict';
 
 const fs = require('fs');
 const path = require('path');
 const http = require('http');
-const { execFile } = require('child_process');
+const crypto = require('crypto');
+const { execFile, spawn } = require('child_process');
 
-const URL_BRIEFING = 'https://api.github.com/repos/Briidyptzl/briefing/contents/briefing.txt?ref=claude/briefing';
+const URL_DEPOT = 'https://api.github.com/repos/Briidyptzl/briefing/contents/%s?ref=claude/briefing';
+const URL_MP3 = 'https://raw.githubusercontent.com/Briidyptzl/briefing/claude/briefing/briefing.mp3';
 const SPOTIFY_REDIRECTION = 'http://127.0.0.1:8888/callback';
-const CARACTERES_PAR_SECONDE = 14; // vitesse de lecture d'Alexa, à ajuster
+const CARACTERES_PAR_SECONDE = 13; // vitesse de lecture d'Alexa (débit 95 %), à ajuster
 
 // ---------- Outils ----------
 
@@ -50,14 +54,153 @@ function avecDelai(promesse, ms, quoi) {
 
 const CONFIG = lireJson('config.json');
 
+// ---------- Boutons de la notification : « Passer à la musique » et « Arrêter » ----------
+// Les boutons lancent « node reveil.js passer » ou « stop », qui posent un fichier drapeau
+// que le réveil en cours surveille.
+
+const DRAPEAU_ARRET = 'arret';
+const DRAPEAU_PASSER = 'passer';
+const ID_NOTIFICATION = 'point-du-matin';
+const drapeau = (f) => fs.existsSync(chemin(f));
+const lever = (f) => fs.writeFileSync(chemin(f), '');
+const baisser = (f) => fs.rmSync(chemin(f), { force: true });
+
+class Arret extends Error {}
+
+function verifierArret() {
+    if (drapeau(DRAPEAU_ARRET)) throw new Arret('arrêté depuis la notification');
+}
+
+// Renvoie true (une seule fois) si « Passer à la musique » a été touché.
+function passerDemande() {
+    if (!drapeau(DRAPEAU_PASSER)) return false;
+    baisser(DRAPEAU_PASSER);
+    return true;
+}
+
+// Attend, en surveillant les boutons ; s'arrête plus tôt sur « Passer à la musique ».
+async function patienter(ms) {
+    const fin = Date.now() + ms;
+    while (Date.now() < fin) {
+        verifierArret();
+        if (passerDemande()) return;
+        await attendre(500);
+    }
+}
+
+function notifier(ou) {
+    const action = (a) => `${process.execPath} ${__filename} ${a}`;
+    return lancer('termux-notification', [
+        '--id', ID_NOTIFICATION, '--title', 'Point du matin', '--content', `Lecture sur ${ou}`,
+        '--ongoing', '--priority', 'high', '--icon', 'record_voice_over',
+        '--button1', 'Passer à la musique', '--button1-action', action('passer'),
+        '--button2', 'Arrêter', '--button2-action', action('stop'),
+    ]).catch((e) => journal('Notification impossible (Termux:API installé ?) :', e.message));
+}
+
+const retirerNotification = () => lancer('termux-notification-remove', [ID_NOTIFICATION]).catch(() => {});
+
 // ---------- Briefing ----------
 
-async function lireBriefing() {
+async function telechargerDepot(nom) {
     const headers = { Accept: 'application/vnd.github.raw', 'User-Agent': 'briefing-reveil' };
     if (CONFIG.github_token) headers.Authorization = 'Bearer ' + CONFIG.github_token;
-    const r = await fetch(URL_BRIEFING, { headers, signal: AbortSignal.timeout(15000) });
-    if (!r.ok) throw new Error(`GitHub a répondu ${r.status}`);
-    return (await r.text()).trim();
+    const r = await fetch(URL_DEPOT.replace('%s', nom), { headers, signal: AbortSignal.timeout(15000) });
+    if (!r.ok) throw new Error(`GitHub a répondu ${r.status} pour ${nom}`);
+    return r.text();
+}
+
+async function lireBriefing() {
+    return (await telechargerDepot('briefing.txt')).trim();
+}
+
+// Le briefing enregistré avec la voix de Pierre (outils/audio.sh), s'il correspond au texte du jour.
+// Renvoie { fichier, duree } une fois le MP3 téléchargé, sinon null.
+async function audioDuJour(texte) {
+    if (!texte || CONFIG.audio === false) return null;
+    try {
+        const info = JSON.parse(await telechargerDepot('audio.json'));
+        if (info.sha256 !== crypto.createHash('sha256').update(texte, 'utf8').digest('hex')) {
+            journal('Audio d\'un autre jour : lecture du texte.');
+            return null;
+        }
+        const r = await fetch(`${URL_MP3}?v=${info.sha256.slice(0, 16)}`, { signal: AbortSignal.timeout(30000) });
+        if (!r.ok) throw new Error(`MP3 : ${r.status}`);
+        fs.writeFileSync(chemin('briefing.mp3'), Buffer.from(await r.arrayBuffer()));
+        return { fichier: chemin('briefing.mp3'), duree: Number(info.duree) || 180 };
+    } catch (e) {
+        journal('Pas d\'audio, lecture du texte :', e.message);
+        return null;
+    }
+}
+
+// ---------- Agenda (lu par Tasker, voir TELEPHONE.md section 8) ----------
+// Tasker écrit les rendez-vous dans un fichier : « titre|début en ms|journée entière »,
+// séparés par « § ». Termux n'a pas accès à l'agenda, Tasker si.
+
+const FICHIER_AGENDA = '/storage/emulated/0/Tasker/agenda.txt';
+const FUSEAU = 'Europe/Paris';
+
+const dateDuJour = (ms, fuseau) => new Date(ms).toLocaleDateString('fr-CA', { timeZone: fuseau }); // AAAA-MM-JJ
+
+function heureParlee(ms) {
+    const [h, m] = new Date(ms).toLocaleTimeString('fr-FR', { timeZone: FUSEAU, hour: '2-digit', minute: '2-digit' })
+        .split(':').map(Number);
+    const heures = h === 0 ? 'minuit' : h === 12 ? 'midi' : `${h} heure${h > 1 ? 's' : ''}`;
+    return m ? `${heures} ${m}` : heures;
+}
+
+function lireAgenda() {
+    const fichier = CONFIG.agenda_fichier || FICHIER_AGENDA;
+    let brut;
+    try {
+        if (dateDuJour(fs.statSync(fichier).mtimeMs, FUSEAU) !== dateDuJour(Date.now(), FUSEAU)) {
+            journal('Agenda : fichier pas mis à jour aujourd\'hui, ignoré.');
+            return null;
+        }
+        brut = fs.readFileSync(fichier, 'utf8').trim();
+    } catch (e) {
+        journal('Agenda illisible (Tasker configuré ? termux-setup-storage fait ?) :', e.message);
+        return null;
+    }
+    const aujourdhui = dateDuJour(Date.now(), FUSEAU);
+    // Entrées qui ne sont pas des rendez-vous (numéros de semaine…), réglables dans config.json.
+    const aIgnorer = (CONFIG.agenda_ignorer || ['^Semaine \\d+']).map((m) => new RegExp(m, 'i'));
+    const vus = new Set();
+    const rdv = brut.includes('%rdv') ? [] : brut.split('§').map((ligne) => {
+        const morceaux = ligne.trim().split('|');
+        const journee = morceaux.pop() === '1';
+        const debut = Number(morceaux.pop());
+        return { titre: morceaux.join('|').trim() || 'un rendez-vous sans titre', debut, journee };
+    }).filter((r) => {
+        if (!Number.isFinite(r.debut)) return false;
+        if (aIgnorer.some((motif) => motif.test(r.titre))) return false;
+        // Les journées entières sont enregistrées à minuit UTC.
+        if (dateDuJour(r.debut, r.journee ? 'UTC' : FUSEAU) !== aujourdhui) return false;
+        const cle = `${r.titre}|${r.debut}`;
+        if (vus.has(cle)) return false;
+        vus.add(cle);
+        return true;
+    }).sort((a, b) => (b.journee - a.journee) || (a.debut - b.debut));
+
+    if (rdv.length === 0) return 'Votre agenda est libre aujourd\'hui.';
+    const phrases = rdv.map((r) => (r.journee ? `Toute la journée : ${r.titre}.` : `À ${heureParlee(r.debut)}, ${r.titre}.`));
+    const annonce = rdv.length === 1 ? 'Aujourd\'hui, un rendez-vous.' : `Aujourd'hui, vous avez ${rdv.length} rendez-vous.`;
+    return [annonce, ...phrases].join(' ');
+}
+
+// Découpe un texte en morceaux d'au plus « max » caractères, entre deux phrases si possible.
+function decouper(texte, max) {
+    const morceaux = [];
+    let courant = '';
+    for (const phrase of texte.match(/[^.!?]+[.!?]*\s*/g) || [texte]) {
+        if ((courant + phrase).length > max && courant) { morceaux.push(courant.trim()); courant = ''; }
+        if (phrase.length > max) {
+            for (let i = 0; i < phrase.length; i += max) morceaux.push(phrase.slice(i, i + max).trim());
+        } else courant += phrase;
+    }
+    if (courant.trim()) morceaux.push(courant.trim());
+    return morceaux.filter(Boolean);
 }
 
 // ---------- Alexa (non officiel : alexa-remote2) ----------
@@ -121,44 +264,89 @@ async function echoDisponible(alexa) {
     return appareil;
 }
 
-async function surEcho(alexa, appareil, texte) {
-    journal('Lecture sur l\'Echo.');
-    await commandeAlexa(alexa, appareil, 'volume', CONFIG.volume_echo ?? 40);
-    await commandeAlexa(alexa, appareil, 'textCommand', `ouvre ${CONFIG.nom_skill || 'point de brest'}`);
-    // On attend la fin de la lecture du briefing avant la musique.
-    const secondes = texte ? Math.ceil(texte.length / CARACTERES_PAR_SECONDE) + 8 : 15;
-    await attendre(secondes * 1000);
+// Envoie plusieurs commandes à l'Echo, exécutées l'une après l'autre.
+function sequenceAlexa(alexa, appareil, commandes) {
+    const noeuds = commandes.map(([commande, valeur]) => {
+        const noeud = alexa.createSequenceNode(commande, valeur, appareil.serialNumber);
+        // La bibliothèque met l'allemand par défaut : Alexa prononcerait le français à l'allemande.
+        if (noeud.operationPayload && 'locale' in noeud.operationPayload) noeud.operationPayload.locale = 'fr-FR';
+        return noeud;
+    });
+    const sequence = {
+        '@type': 'com.amazon.alexa.behaviors.model.Sequence',
+        startNode: { '@type': 'com.amazon.alexa.behaviors.model.SerialNode', name: null, nodesToExecute: noeuds },
+    };
+    return new Promise((ok, ko) =>
+        alexa.sendSequenceCommand(appareil.serialNumber, sequence, null, (err, res) => (err ? ko(err) : ok(res))));
+}
 
+async function musiqueEcho(alexa, appareil) {
     const nomEcho = CONFIG.echo_nom.toLowerCase();
-    const parSpotify = await jouerSpotify((d) => d.name.toLowerCase() === nomEcho).catch((e) => {
+    const id = await jouerSpotify((d) => d.name.toLowerCase() === nomEcho).catch((e) => {
         journal('Spotify sur l\'Echo impossible :', e.message);
         return false;
     });
-    if (!parSpotify) {
-        // L'Echo n'apparaît pas toujours dans Spotify Connect : on demande alors à Alexa.
-        journal('Musique demandée à Alexa.');
-        await commandeAlexa(alexa, appareil, 'textCommand', `mets ${CONFIG.playlist_nom_alexa} sur spotify`);
+    if (id) return id;
+    // L'Echo n'apparaît pas toujours dans Spotify Connect : on demande alors à Alexa.
+    journal('Musique demandée à Alexa.');
+    await commandeAlexa(alexa, appareil, 'textCommand', `mets ${CONFIG.playlist_nom_alexa} sur spotify`);
+    return null;
+}
+
+async function surEcho(alexa, appareil, texte, agenda, audio) {
+    journal('Lecture sur l\'Echo.');
+    ecrireJson('etat.json', { mode: 'echo' });
+    await notifier('l\'Echo');
+    const volumes = VOLUMES.echo();
+    await commandeAlexa(alexa, appareil, 'volume', volumes.musique);
+
+    // 1. Quelques secondes de musique pour se réveiller en douceur.
+    let idSpotify = null;
+    if (INTRO_MS() > 0) {
+        idSpotify = await musiqueEcho(alexa, appareil);
+        if (await introduction()) return;
+        if (idSpotify) await pauseSpotify(idSpotify);
+        else await commandeAlexa(alexa, appareil, 'deviceStop').catch(() => {});
+        await attendre(1000);
     }
+
+    // 2. Bonjour, agenda, briefing.
+    const accueil = agenda ? `Bonjour. ${agenda}` : 'Bonjour.';
+    await sequenceAlexa(alexa, appareil, [
+        ['volume', volumes.voix],
+        ...decouper(accueil, 240).map((m) => ['speak', m]),
+        ['textCommand', `ouvre ${CONFIG.nom_skill || 'point de brest'}`],
+    ]);
+    // On attend la fin de l'agenda et du briefing avant la musique.
+    const briefing = audio ? audio.duree + 3 : (texte ? texte.length : 0) / CARACTERES_PAR_SECONDE;
+    const secondes = Math.ceil(accueil.length / CARACTERES_PAR_SECONDE + briefing) + 12;
+    await patienter(secondes * 1000);
+    verifierArret();
+
+    // 3. La musique reprend.
+    if (volumes.voix !== volumes.musique) await commandeAlexa(alexa, appareil, 'volume', volumes.musique).catch(() => {});
+    if (!(idSpotify && await reprendreSpotify(idSpotify))) await musiqueEcho(alexa, appareil);
 }
 
 // ---------- Spotify (API Web officielle, Premium) ----------
 
-function spotifyAuthBasique() {
-    return 'Basic ' + Buffer.from(`${CONFIG.spotify_client_id}:${CONFIG.spotify_client_secret}`).toString('base64');
-}
-
-async function spotifyJeton() {
-    const enregistre = lireJson('spotify-jeton.json', null);
-    if (!enregistre) throw new Error('pas encore connecté à Spotify : lancer « node reveil.js spotify-connexion »');
+// Connexion PKCE : seul le Client ID est nécessaire, pas de Client secret.
+async function spotifyJetonDemande(parametres) {
     const r = await fetch('https://accounts.spotify.com/api/token', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded', Authorization: spotifyAuthBasique() },
-        body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: enregistre.refresh_token }),
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ client_id: CONFIG.spotify_client_id, ...parametres }),
     });
     const j = await r.json();
     if (!r.ok) throw new Error('jeton Spotify refusé : ' + JSON.stringify(j));
     if (j.refresh_token) ecrireJson('spotify-jeton.json', { refresh_token: j.refresh_token });
     return j.access_token;
+}
+
+async function spotifyJeton() {
+    const enregistre = lireJson('spotify-jeton.json', null);
+    if (!enregistre) throw new Error('pas encore connecté à Spotify : lancer « node reveil.js spotify-connexion »');
+    return spotifyJetonDemande({ grant_type: 'refresh_token', refresh_token: enregistre.refresh_token });
 }
 
 async function spotify(jeton, methode, route, corps) {
@@ -173,60 +361,259 @@ async function spotify(jeton, methode, route, corps) {
 }
 
 // Lance la playlist sur le premier appareil Spotify qui convient. Renvoie false si aucun.
+// Renvoie l'identifiant Spotify de l'appareil, ou false si aucun ne convient.
 async function jouerSpotify(convient) {
     const jeton = await spotifyJeton();
     const { devices } = await spotify(jeton, 'GET', '/me/player/devices');
     const appareil = devices.find(convient);
     if (!appareil) return false;
     const id = encodeURIComponent(appareil.id);
+    if (CONFIG.spotify_aleatoire) await spotify(jeton, 'PUT', `/me/player/shuffle?state=true&device_id=${id}`).catch(() => {});
     await spotify(jeton, 'PUT', `/me/player/play?device_id=${id}`, { context_uri: CONFIG.spotify_playlist });
-    if (CONFIG.spotify_aleatoire) await spotify(jeton, 'PUT', `/me/player/shuffle?state=true&device_id=${id}`);
     journal(`Spotify joue sur « ${appareil.name} ».`);
-    return true;
+    return id;
+}
+
+async function pauseSpotify(id) {
+    await spotify(await spotifyJeton(), 'PUT', `/me/player/pause?device_id=${id}`)
+        .catch((e) => journal('Pause Spotify :', e.message));
+}
+
+// Reprend la playlist là où l'introduction s'était arrêtée.
+async function reprendreSpotify(id) {
+    try {
+        await spotify(await spotifyJeton(), 'PUT', `/me/player/play?device_id=${id}`);
+        journal('Spotify reprend.');
+        return true;
+    } catch (e) {
+        journal('Reprise Spotify :', e.message);
+        return false;
+    }
+}
+
+// Volumes, de 0 à 100 : musique, puis voix (agenda et briefing). La voix reprend
+// le volume de la musique si elle n'a pas son propre réglage.
+const VOLUMES = {
+    echo: () => ({ musique: CONFIG.volume_echo ?? 30, voix: CONFIG.volume_voix_echo ?? CONFIG.volume_echo ?? 30 }),
+    telephone: () => ({ musique: CONFIG.volume_telephone ?? 30, voix: CONFIG.volume_voix_telephone ?? CONFIG.volume_telephone ?? 30 }),
+};
+
+const INTRO_MS = () => (CONFIG.intro_secondes ?? 40) * 1000;
+
+// Musique d'introduction : true si « Passer à la musique » a été touché pendant ce temps
+// (on laisse alors la musique jouer et on saute le reste).
+async function introduction() {
+    const fin = Date.now() + INTRO_MS();
+    while (Date.now() < fin) {
+        verifierArret();
+        if (passerDemande()) return true;
+        await attendre(500);
+    }
+    return false;
 }
 
 // ---------- Téléphone ----------
 
-async function surTelephone(texte) {
-    journal('Lecture sur le téléphone.');
-    const parole = texte || 'Le briefing de ce matin n\'a pas pu être récupéré.';
-    await lancer('termux-tts-speak', ['-l', 'fr', '-r', String(CONFIG.debit_voix ?? 0.95), parole]);
+// Lance termux-tts-speak dans son propre groupe de processus et note son numéro
+// dans voix.pid, pour que les boutons puissent couper la voix (et elle seule).
+function parler(args) {
+    return processusCoupable('termux-tts-speak', args);
+}
 
-    // Spotify n'apparaît comme appareil qu'une fois l'application ouverte.
+// Lance une commande coupable par les boutons de la notification (numéro noté dans voix.pid).
+function processusCoupable(commande, args) {
+    return new Promise((ok, ko) => {
+        const voix = spawn(commande, args, { detached: true, stdio: 'ignore' });
+        fs.writeFileSync(chemin('voix.pid'), String(voix.pid));
+        voix.on('error', ko);
+        voix.on('exit', (code, signal) => {
+            baisser('voix.pid');
+            if (code === 0 || signal) ok(); // signal : coupée par un bouton
+            else ko(new Error(`${commande} a échoué (code ${code})`));
+        });
+    });
+}
+
+// Joue le MP3 sur le téléphone et attend la fin (ou un bouton de la notification).
+async function jouerSurTelephone(fichier) {
+    await lancer('termux-media-player', ['play', fichier]);
+    await attendre(1500);
+    for (;;) {
+        verifierArret();
+        if (passerDemande()) {
+            await lancer('termux-media-player', ['stop']).catch(() => {});
+            return;
+        }
+        const etat = await lancer('termux-media-player', ['info']).catch(() => '');
+        if (!/Playing/i.test(etat)) return;
+        await attendre(1000);
+    }
+}
+
+function couperVoix() {
+    lancer('termux-media-player', ['stop']).catch(() => {});
+    const pid = Number(lireJson('voix.pid', 0));
+    if (!pid) return;
+    try { process.kill(-pid, 'SIGTERM'); } catch { /* déjà terminée */ }
+}
+
+// Lit le texte paragraphe par paragraphe : une pause naturelle entre chaque,
+// et les boutons de la notification agissent au plus tard à la fin du paragraphe en cours.
+async function direSurTelephone(texte, flux = 'MUSIC') {
+    const args = ['-l', 'fr', '-n', 'FR', '-s', flux, '-r', String(CONFIG.debit_voix ?? 0.95)];
+    if (CONFIG.voix_moteur) args.push('-e', CONFIG.voix_moteur);
+    if (CONFIG.voix_hauteur) args.push('-p', String(CONFIG.voix_hauteur));
+    for (const paragraphe of texte.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean)) {
+        verifierArret();
+        if (passerDemande()) return true;
+        await parler([...args, paragraphe]);
+    }
+    return passerDemande(); // true si « Passer » a coupé le dernier paragraphe
+}
+
+// Spotify n'apparaît comme appareil qu'une fois l'application ouverte.
+async function musiqueTelephone() {
     await lancer('am', ['start', '-a', 'android.intent.action.VIEW', '-d', CONFIG.spotify_playlist]).catch(() => {});
     for (let essai = 0; essai < 5; essai++) {
         await attendre(3000);
         try {
-            if (await jouerSpotify((d) => d.type === 'Smartphone')) return;
+            const id = await jouerSpotify((d) => d.type === 'Smartphone');
+            if (id) return id;
         } catch (e) {
             journal('Spotify sur le téléphone :', e.message);
-            return; // compte non connecté ou refus : inutile d'insister
+            return null; // compte non connecté ou refus : inutile d'insister
         }
     }
     journal('Le téléphone n\'est pas apparu dans Spotify : la playlist est seulement ouverte.');
+    return null;
+}
+
+// Volume « média » du téléphone, en pourcentage (Android compte en crans, souvent 15).
+async function volumeTelephone(pourcentage, canal = 'music') {
+    try {
+        const flux = JSON.parse(await lancer('termux-volume', [])).find((f) => f.stream === canal);
+        const cran = Math.round((pourcentage / 100) * (flux ? flux.max_volume : 15));
+        await lancer('termux-volume', [canal, String(cran)]);
+    } catch (e) {
+        journal('Volume du téléphone non réglé :', e.message);
+    }
+}
+
+const commandePresente = (nom) => lancer('sh', ['-c', `command -v ${nom}`]).then(() => true, () => false);
+
+async function surTelephone(texte, agenda, audio) {
+    journal('Lecture sur le téléphone.');
+    ecrireJson('etat.json', { mode: 'telephone' });
+    await notifier('le téléphone');
+    const volumes = VOLUMES.telephone();
+    await volumeTelephone(volumes.musique);
+
+    // 1. Quelques secondes de musique pour se réveiller en douceur.
+    let idSpotify = null;
+    if (INTRO_MS() > 0) {
+        idSpotify = await musiqueTelephone();
+        if (await introduction()) return;
+    }
+
+    // 2. Bonjour, agenda, briefing.
+    const accueil = agenda ? `Bonjour. ${agenda}` : 'Bonjour.';
+    const briefing = texte || 'Le briefing de ce matin n\'a pas pu être récupéré.';
+    // Musique en fond : Spotify continue, plus bas, et la voix passe par le canal « alarme »,
+    // qui a son propre volume. Il faut le lecteur play-audio (pkg install play-audio).
+    const fond = idSpotify && CONFIG.musique_fond !== false && (!audio || await commandePresente('play-audio'));
+    if (fond) {
+        await volumeTelephone(CONFIG.volume_fond_telephone ?? 15);
+        await volumeTelephone(volumes.voix, 'alarm');
+        if (audio) {
+            const passe = await direSurTelephone(accueil, 'ALARM');
+            verifierArret();
+            if (!passe) await processusCoupable('play-audio', ['-s', 'alarm', audio.fichier]);
+            passerDemande();
+        } else {
+            await direSurTelephone(`${accueil}\n\n${briefing}`, 'ALARM');
+        }
+        verifierArret();
+        await volumeTelephone(volumes.musique);
+        return;
+    }
+
+    // Sans musique de fond : pause pendant la voix, puis reprise.
+    if (idSpotify) await pauseSpotify(idSpotify);
+    await attendre(800);
+    await volumeTelephone(volumes.voix);
+    if (audio) {
+        const passe = await direSurTelephone(accueil);
+        verifierArret();
+        if (!passe) await jouerSurTelephone(audio.fichier);
+    } else {
+        await direSurTelephone(`${accueil}\n\n${briefing}`);
+    }
+    verifierArret();
+
+    // 3. La musique reprend.
+    await volumeTelephone(volumes.musique);
+    if (!(idSpotify && await reprendreSpotify(idSpotify))) await musiqueTelephone();
 }
 
 // ---------- Scénarios ----------
 
-async function reveil({ forcer } = {}) {
+async function reveil(options = {}) {
+    baisser(DRAPEAU_ARRET);
+    baisser(DRAPEAU_PASSER);
+    try {
+        await deroulerReveil(options);
+    } catch (e) {
+        if (!(e instanceof Arret)) throw e;
+        journal('Arrêté depuis la notification.');
+    } finally {
+        await retirerNotification();
+        baisser('etat.json');
+        baisser(DRAPEAU_ARRET);
+        baisser(DRAPEAU_PASSER);
+    }
+}
+
+async function deroulerReveil({ forcer } = {}) {
     const texte = await lireBriefing().catch((e) => {
         journal('Briefing indisponible :', e.message);
         return null;
     });
+    const agenda = CONFIG.agenda === false ? null : lireAgenda();
+    const audio = await audioDuJour(texte);
 
     if (forcer !== 'telephone' && (forcer === 'echo' || await wifiMaison())) {
         try {
             const alexa = await avecDelai(connecterAlexa(), 45000, 'connexion à Amazon');
             const appareil = await echoDisponible(alexa);
             if (appareil) {
-                await surEcho(alexa, appareil, texte);
+                await surEcho(alexa, appareil, texte, agenda, audio);
                 return;
             }
         } catch (e) {
+            if (e instanceof Arret) throw e;
             journal('Echo inutilisable, repli sur le téléphone :', e.message);
         }
     }
-    await surTelephone(texte);
+    await surTelephone(texte, agenda, audio);
+}
+
+// Bouton de la notification. tout = false : « Passer à la musique » ; true : « Arrêter ».
+async function bouton(tout) {
+    lever(tout ? DRAPEAU_ARRET : DRAPEAU_PASSER);
+    couperVoix();
+    if (lireJson('etat.json', {}).mode === 'echo') {
+        try {
+            const alexa = await avecDelai(connecterAlexa(), 30000, 'connexion à Amazon');
+            const appareil = alexa.find(CONFIG.echo_nom);
+            if (appareil) await commandeAlexa(alexa, appareil, 'deviceStop');
+        } catch (e) {
+            journal('Arrêt de l\'Echo impossible (dire « Alexa, stop ») :', e.message);
+        }
+    }
+    if (tout) {
+        await spotifyJeton().then((j) => spotify(j, 'PUT', '/me/player/pause')).catch(() => {});
+        await retirerNotification();
+    }
 }
 
 async function echoConnexion() {
@@ -236,22 +623,20 @@ async function echoConnexion() {
 
 function spotifyConnexion() {
     const portee = 'user-read-playback-state user-modify-playback-state';
+    const verificateur = crypto.randomBytes(48).toString('base64url');
+    const defi = crypto.createHash('sha256').update(verificateur).digest('base64url');
     const url = 'https://accounts.spotify.com/authorize?' + new URLSearchParams({
         response_type: 'code', client_id: CONFIG.spotify_client_id, scope: portee, redirect_uri: SPOTIFY_REDIRECTION,
+        code_challenge_method: 'S256', code_challenge: defi,
     });
     return new Promise((ok, ko) => {
         const serveur = http.createServer(async (req, res) => {
             const code = new URL(req.url, SPOTIFY_REDIRECTION).searchParams.get('code');
             if (!code) { res.end('En attente...'); return; }
             try {
-                const r = await fetch('https://accounts.spotify.com/api/token', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/x-www-form-urlencoded', Authorization: spotifyAuthBasique() },
-                    body: new URLSearchParams({ grant_type: 'authorization_code', code, redirect_uri: SPOTIFY_REDIRECTION }),
+                await spotifyJetonDemande({
+                    grant_type: 'authorization_code', code, redirect_uri: SPOTIFY_REDIRECTION, code_verifier: verificateur,
                 });
-                const j = await r.json();
-                if (!r.ok) throw new Error(JSON.stringify(j));
-                ecrireJson('spotify-jeton.json', { refresh_token: j.refresh_token });
                 res.end('Spotify connecté. Vous pouvez fermer cette page.');
                 console.log('Connexion à Spotify réussie, jeton enregistré dans spotify-jeton.json.');
                 serveur.close();
@@ -288,8 +673,17 @@ async function appareils() {
     }
 }
 
+// Pour l'installateur : un nom d'appareil Alexa par ligne.
+async function nomsAlexa() {
+    const alexa = await avecDelai(connecterAlexa(), 45000, 'connexion à Amazon');
+    for (const a of Object.values(alexa.serialNumbers)) console.log(a.accountName);
+}
+
 const actions = {
     'reveil': () => reveil(),
+    'noms-alexa': nomsAlexa,
+    'passer': () => bouton(false),
+    'stop': () => bouton(true),
     'test-echo': () => reveil({ forcer: 'echo' }),
     'test-telephone': () => reveil({ forcer: 'telephone' }),
     'echo-connexion': echoConnexion,
