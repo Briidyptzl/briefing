@@ -1,0 +1,179 @@
+# Réveil par l'alarme du téléphone : briefing puis Spotify, sur l'Echo ou sur le téléphone
+
+Quand vous arrêtez une alarme du téléphone **nommée « Briefing »** (section 8) :
+
+1. Le téléphone télécharge le briefing du jour (préparé vers 4 h 30 par la tâche Claude).
+2. **Si l'Echo est en ligne** : l'Echo lit le briefing (skill « point de brest »), puis joue votre playlist Spotify.
+3. **Sinon** (point d'accès coupé, téléphone loin de l'Echo, Amazon injoignable) : le téléphone lit le briefing à voix haute, puis lance la playlist sur Spotify.
+
+Le code est dans `telephone/reveil.js`. Il tourne dans **Termux** sur le téléphone, et **Tasker** le lance à l'arrêt de l'alarme.
+
+**Avertissement** : le pilotage de l'Echo passe par la bibliothèque non officielle `alexa-remote2`, qui utilise la connexion de votre compte Amazon comme le ferait l'application Alexa. Amazon ne le prévoit pas : ça peut cesser de marcher après un changement chez Amazon. Dans ce cas, le script bascule automatiquement sur le téléphone. Spotify passe par son API officielle (compte Premium).
+
+## L'Echo sur le point d'accès du téléphone
+
+Sans box à la maison, l'Echo se connecte au **point d'accès Wi-Fi du téléphone**. C'est ce qui décide de l'appareil utilisé : téléphone à côté de l'Echo et point d'accès allumé, l'Echo est en ligne et lit le briefing ; téléphone ailleurs ou point d'accès coupé, l'Echo est hors ligne et c'est le téléphone qui lit.
+
+Pour que l'Echo soit prêt au réveil :
+
+- **Laisser le point d'accès allumé la nuit**, téléphone en charge.
+- **Désactiver l'arrêt automatique du point d'accès** (Samsung Galaxy) : Paramètres > **Connexions** > **Point d'accès mobile et modem** > **Point d'accès mobile** > **⋮** (en haut à droite) > **Délai d'expiration** (ou Paramètres avancés > « Désactiver si aucun appareil connecté ») > **Jamais**.
+- L'Echo garde le nom et le mot de passe du point d'accès : ne pas les changer, sinon refaire la configuration Wi-Fi de l'Echo dans l'application Alexa (Appareils > Echo Dot > Réseau Wi-Fi).
+
+La musique de l'Echo passe alors par les **données mobiles** : environ 70 mégaoctets par heure d'écoute Spotify.
+
+## 1. Installer les applications (une fois)
+
+Depuis **F-Droid** (pas le Play Store : les trois doivent venir de la même source) :
+
+- **Termux**
+- **Termux:API**
+- **Termux:Tasker**
+
+Et **Tasker** depuis le Play Store.
+
+Réglages Android > Applications : pour **Termux**, **Termux:Tasker** et **Tasker**, Batterie : **Non restreinte**.
+
+Sur Samsung, en plus : Paramètres > **Batterie** > **Limites d'utilisation en arrière-plan** > **Applications jamais en veille** > ajouter **Termux**, **Termux:Tasker** et **Tasker**. Sans cela, One UI peut endormir Tasker la nuit et le briefing ne part pas.
+
+## 2. Installer le code dans Termux (une fois)
+
+Ouvrir Termux et taper :
+
+```
+pkg update
+pkg install nodejs git termux-api
+git clone https://github.com/Briidyptzl/briefing.git ~/briefing
+cd ~/briefing/telephone
+npm install
+cp config.exemple.json config.json
+```
+
+Pour récupérer plus tard une nouvelle version du code : `cd ~/briefing && git pull`.
+
+## 3. Créer l'application Spotify (une fois)
+
+1. **developer.spotify.com/dashboard**, connecté avec votre compte Spotify > **Create app**.
+2. Nom : `Réveil` ; description : au choix ; **Redirect URI** : `http://127.0.0.1:8888/callback` ; cocher **Web API** ; enregistrer.
+3. **Settings** : copier le **Client ID** et le **Client secret**.
+
+## 4. Remplir `config.json` (une fois)
+
+Dans Termux : `nano config.json` (Ctrl+O pour enregistrer, Ctrl+X pour quitter).
+
+| Champ | Quoi mettre |
+|---|---|
+| `echo_nom` | Le nom exact de l'Echo, donné par `node reveil.js appareils` (étape 6) |
+| `wifi_maison` | Laisser vide (`""`) quand l'Echo passe par le point d'accès du téléphone. Sinon, le nom du Wi-Fi de la maison : l'Echo n'est utilisé que si le téléphone y est connecté |
+| `nom_skill` | `point de brest` (le nom d'appel de la skill, voir [ALEXA.md](ALEXA.md)) |
+| `volume_echo` | Volume de l'Echo, de 0 à 100 |
+| `spotify_client_id`, `spotify_client_secret` | Copiés à l'étape 3 |
+| `spotify_playlist` | Dans Spotify : playlist > ⋯ > Partager > Copier le lien. Le lien `https://open.spotify.com/playlist/ABC123?si=…` devient `spotify:playlist:ABC123` |
+| `playlist_nom_alexa` | Ce qu'on dirait à Alexa pour cette playlist, par exemple `ma playlist réveil`. Sert si l'Echo n'apparaît pas dans Spotify |
+| `spotify_aleatoire` | `true` pour la lecture aléatoire |
+| `debit_voix` | Vitesse de la voix du téléphone (1 = normale) |
+| `github_token` | Vide si le dépôt est public |
+
+Ces informations ne quittent pas le téléphone : `config.json` et les jetons sont exclus du dépôt.
+
+## 5. Se connecter à Amazon et à Spotify (une fois)
+
+Dans Termux, dans `~/briefing/telephone` :
+
+```
+node reveil.js echo-connexion
+```
+
+Ouvrir **http://127.0.0.1:3456/** dans le navigateur du téléphone, se connecter au compte Amazon de l'Echo (code de vérification compris). Termux affiche « Connexion à Amazon réussie ».
+
+```
+node reveil.js spotify-connexion
+```
+
+La page Spotify s'ouvre : accepter. Termux affiche « Connexion à Spotify réussie ».
+
+## 6. Vérifier
+
+```
+node reveil.js appareils
+```
+
+Copier le nom de l'Echo dans `echo_nom` de `config.json`. Puis :
+
+```
+node reveil.js test-echo
+node reveil.js test-telephone
+```
+
+Le premier doit faire lire le briefing par l'Echo puis lancer la musique, le second la même chose sur le téléphone.
+
+## 7. Le lanceur pour Tasker (une fois)
+
+Dans Termux :
+
+```
+mkdir -p ~/.termux/tasker
+cp ~/briefing/telephone/reveil.sh ~/.termux/tasker/
+chmod +x ~/.termux/tasker/reveil.sh
+```
+
+Paramètres Android > Applications > Tasker > Autorisations > Autorisations supplémentaires : autoriser **Exécuter des commandes dans l'environnement Termux**.
+
+## 8. Le déclencheur Tasker : l'arrêt de l'alarme (une fois)
+
+### Activer ou désactiver depuis l'Horloge : le mot « briefing »
+
+Seules les alarmes dont le **nom contient « briefing »** lancent le réveil. Dans l'Horloge Samsung, ouvrir l'alarme > **Nom de l'alarme** :
+
+- `Briefing` (ou `Briefing semaine`, `Réveil briefing`…) : **activé** pour cette alarme ;
+- tout autre nom, ou aucun nom : **désactivé**, l'alarme sonne normalement.
+
+Pour couper la fonction le week-end, par exemple : une alarme `Briefing` du lundi au vendredi, une alarme sans nom le samedi et le dimanche.
+
+Le principe : quand une alarme sonne, l'Horloge affiche une notification avec son nom. Tasker y repère « briefing » et retient que cette alarme compte ; à son arrêt, il lance le réveil.
+
+### Les tâches
+
+Onglet **Tâches** :
+
+1. + > nom `Briefing armé` > action **Variables** > **Définir variable** : `%BriefingArme` à `1`.
+2. + > nom `Réveil` > actions, dans cet ordre :
+   1. **Tâche** > **Si** : `%BriefingArme` ~ `1`
+   2. **Plugin** > **Termux:Tasker** > Configuration : Executable `reveil.sh`. Ne pas cocher « Wait for result » (la lecture dure plusieurs minutes).
+   3. **Variables** > **Effacer variable** : `%BriefingArme`
+   4. **Tâche** > **Fin si**
+
+### Les profils
+
+Onglet **Profils** :
+
+1. + > **Événement** > **Interface utilisateur** > **Notification** : Application propriétaire **Horloge**, Titre `*briefing*`. Associer la tâche `Briefing armé`.
+   *Si l'essai 1 ne marche pas, mettre `*briefing*` dans le champ **Texte** au lieu de **Titre** : selon la version de One UI, le nom de l'alarme est dans l'un ou l'autre.*
+2. + > **Événement** > **Système** > **Intent reçu** > Action : `com.samsung.sec.android.clockpackage.alarm.ALARM_STOPPED_IN_ALERT`, autres champs vides. Associer la tâche `Réveil`.
+   *Repli, si cet intent ne déclenche rien (une mise à jour de One UI peut le supprimer) : **Interface utilisateur** > **Notification supprimée** > Application propriétaire **Horloge**. La mise en répétition supprime aussi la notification : le briefing partirait dès la répétition.*
+
+L'alarme doit être réglée dans l'application **Horloge** de Samsung, pas dans une autre application de réveil.
+
+### Essais
+
+Régler une alarme 3 minutes plus tard dans l'Horloge, nommée `Briefing`. Pour suivre ce qui se passe : Tasker > ⋮ > **Plus** > **Historique d'exécution** (activer « Historique » dans les préférences si besoin).
+
+1. **Arrêter** l'alarme (glisser la croix) : le briefing démarre. Dans l'historique : `Briefing armé` puis `Réveil`.
+2. Recommencer et appuyer sur **Répéter** : le briefing ne démarre **pas**. Il démarre quand on arrête l'alarme pour de bon.
+3. Recommencer avec une alarme **sans nom** et l'arrêter : rien ne se passe.
+
+En cas d'écart, noter le numéro de l'essai et ce que montre l'historique.
+
+## En cas de problème
+
+Tout est noté dans `~/briefing/telephone/journal.log` : `tail -30 ~/briefing/telephone/journal.log`.
+
+| Message | Que faire |
+|---|---|
+| `pas encore connecté à Amazon` ou erreur d'authentification | Relancer `node reveil.js echo-connexion` |
+| `pas encore connecté à Spotify` ou `jeton Spotify refusé` | Relancer `node reveil.js spotify-connexion` |
+| `aucun appareil Alexa nommé…` | Corriger `echo_nom` avec le nom donné par `node reveil.js appareils` |
+| `Wi-Fi illisible` | Laisser `wifi_maison` vide, ou autoriser la localisation pour Termux:API |
+| Rien ne sort de l'Echo, rien du téléphone | L'Echo venait de perdre le point d'accès mais Amazon le croyait encore en ligne (cela dure quelques minutes). Garder le point d'accès allumé la nuit (section suivante) |
+| L'Echo lance franceinfo | La skill n'est pas reconnue : voir [ALEXA.md](ALEXA.md), étape 2 |
+| La musique coupe la fin du briefing | Baisser `CARACTERES_PAR_SECONDE` en haut de `reveil.js` (par exemple 12) |

@@ -1,4 +1,4 @@
-# Skill Alexa « briefing du matin » (hébergée par Alexa, Python).
+# Skill Alexa « point de brest » (hébergée par Alexa, Python).
 # À l'ouverture, télécharge briefing.txt (branche claude/briefing) et le fait lire par l'Echo.
 import json
 import logging
