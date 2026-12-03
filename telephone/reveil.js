@@ -321,27 +321,47 @@ async function musiqueEcho(alexa, appareil, { titreSeul = false } = {}) {
 
 async function surEcho(alexa, appareil, texte, agenda, audio) {
     journal('Lecture sur l\'Echo.');
-    ecrireJson('etat.json', { mode: 'echo' });
+    // Musique en fond : le titre continue pendant la voix (Alexa baisse la musique quand elle parle).
+    // La voix est alors celle d'Alexa : la skill (voix de Pierre) couperait la musique.
+    const fond = CONFIG.musique_fond_echo !== false && !!texte && INTRO_MS() > 0;
+    ecrireJson('etat.json', { mode: 'echo', fond });
     await notifier('l\'Echo');
     const volumes = VOLUMES.echo();
-    await commandeAlexa(alexa, appareil, 'volume', INTRO_MS() > 0 ? Math.min(CONFIG.volume_depart ?? 10, volumes.musique) : volumes.musique);
+    const depart = INTRO_MS() > 0 ? Math.min(CONFIG.volume_depart ?? 10, volumes.musique) : volumes.musique;
+    const reglerEcho = (v) => commandeAlexa(alexa, appareil, 'volume', v).catch((e) => journal('Volume de l\'Echo :', e.message));
+    await reglerEcho(depart);
 
-    // 1. Quelques secondes de musique pour se réveiller en douceur.
+    // 1. Musique d'introduction, volume progressif.
     let idSpotify = null;
     if (INTRO_MS() > 0) {
         idSpotify = await musiqueEcho(alexa, appareil, { titreSeul: true });
-        const reglerEcho = (v) => commandeAlexa(alexa, appareil, 'volume', v).catch((e) => journal('Volume de l\'Echo :', e.message));
+        ecrireJson('etat.json', { mode: 'echo', fond, spotify: idSpotify });
+        // Au lancement, Spotify remet l'Echo au volume de la veille (fin de montée) :
+        // on redescend au volume de départ dès que la musique a démarré.
+        await attendre(2000);
+        await reglerEcho(depart);
         if (await introduction(reglerEcho, volumes.musique)) return;
-        if (idSpotify === 'alexa') await lecteurAlexa(alexa, appareil, 'pause');
-        else if (idSpotify) await pauseSpotify(idSpotify);
-        else await commandeAlexa(alexa, appareil, 'deviceStop').catch(() => {});
-        await attendre(1000);
+        if (!fond) {
+            if (idSpotify === 'alexa') await lecteurAlexa(alexa, appareil, 'pause');
+            else if (idSpotify) await pauseSpotify(idSpotify);
+            else await commandeAlexa(alexa, appareil, 'deviceStop').catch(() => {});
+            await attendre(1000);
+        }
     }
 
     // 2. Bonjour, agenda, briefing.
     const accueil = agenda ? `Bonjour. ${agenda}` : 'Bonjour.';
+    const changerVolume = volumes.voix !== volumes.musique ? [['volume', volumes.voix]] : [];
+    if (fond) {
+        journal('Briefing lu par Alexa, la musique continue en fond.');
+        await sequenceAlexa(alexa, appareil, [...changerVolume, ...decouper(`${accueil} ${texte}`, 240).map((m) => ['speak', m])]);
+        await patienter(Math.ceil((accueil.length + texte.length) / CARACTERES_PAR_SECONDE + 8) * 1000);
+        verifierArret();
+        if (changerVolume.length) await reglerEcho(volumes.musique);
+        return;
+    }
     await sequenceAlexa(alexa, appareil, [
-        ['volume', volumes.voix],
+        ...changerVolume,
         ...decouper(accueil, 240).map((m) => ['speak', m]),
         ['textCommand', `ouvre ${CONFIG.nom_skill || 'point de brest'}`],
     ]);
@@ -352,7 +372,7 @@ async function surEcho(alexa, appareil, texte, agenda, audio) {
     verifierArret();
 
     // 3. La musique reprend.
-    if (volumes.voix !== volumes.musique) await commandeAlexa(alexa, appareil, 'volume', volumes.musique).catch(() => {});
+    if (changerVolume.length) await reglerEcho(volumes.musique);
     if (idSpotify === 'alexa') await lecteurAlexa(alexa, appareil, 'play');
     else if (!(idSpotify && await reprendreSpotify(idSpotify)) && !UN_SEUL_TITRE()) await musiqueEcho(alexa, appareil);
 }
@@ -514,7 +534,7 @@ async function reprendreSpotify(id) {
 // Volumes, de 0 à 100 : musique, puis voix (agenda et briefing). La voix reprend
 // le volume de la musique si elle n'a pas son propre réglage.
 const VOLUMES = {
-    echo: () => ({ musique: CONFIG.volume_echo ?? 40, voix: CONFIG.volume_voix_echo ?? CONFIG.volume_echo ?? 40 }),
+    echo: () => ({ musique: CONFIG.volume_echo ?? 30, voix: CONFIG.volume_voix_echo ?? CONFIG.volume_echo ?? 30 }),
     telephone: () => ({ musique: CONFIG.volume_telephone ?? 40, voix: CONFIG.volume_voix_telephone ?? CONFIG.volume_telephone ?? 40 }),
 };
 
@@ -523,7 +543,8 @@ const INTRO_MS = () => (CONFIG.intro_secondes ?? 70) * 1000;
 // Musique d'introduction : true si « Passer à la musique » a été touché pendant ce temps
 // (on laisse alors la musique jouer et on saute le reste).
 async function introduction(reglerVolume, cible) {
-    // Volume progressif : de volume_depart jusqu'au volume de la musique, atteint aux deux tiers.
+    // Volume progressif : de volume_depart jusqu'au volume de la musique, atteint aux deux tiers,
+    // en suivant la courbe : de 10 à 30 en 47 s, un cran (1 sur 100) toutes les 2 s environ.
     const depart = Math.min(CONFIG.volume_depart ?? 10, cible);
     const debut = Date.now();
     const fin = debut + INTRO_MS();
@@ -538,11 +559,11 @@ async function introduction(reglerVolume, cible) {
         }
         if (Date.now() >= prochainPalier && dernier < cible) {
             const v = Math.round(depart + (cible - depart) * Math.min(1, (Date.now() - debut) / montee));
-            if (v !== dernier) {
+            if (v > dernier) {
                 await reglerVolume(v);
                 dernier = v;
             }
-            prochainPalier = Date.now() + 4000; // un palier toutes les 4 secondes
+            prochainPalier = Date.now() + 500;
         }
         await attendre(500);
     }
@@ -745,6 +766,10 @@ async function bouton(tout) {
             const alexa = await avecDelai(connecterAlexa(), 30000, 'connexion à Amazon');
             const appareil = alexa.find(CONFIG.echo_nom);
             if (appareil) await commandeAlexa(alexa, appareil, 'deviceStop');
+            const etat = lireJson('etat.json', {});
+            // Musique en fond : « Passer » coupe la voix d'Alexa (et la musique avec), on relance le titre.
+            if (!tout && etat.fond && etat.spotify && etat.spotify !== 'alexa') await reprendreSpotify(etat.spotify);
+            else if (!tout && etat.fond && etat.spotify === 'alexa') await lecteurAlexa(alexa, appareil, 'play').catch(() => {});
         } catch (e) {
             journal('Arrêt de l\'Echo impossible (dire « Alexa, stop ») :', e.message);
         }

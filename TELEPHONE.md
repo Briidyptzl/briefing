@@ -78,18 +78,19 @@ Dans Termux : `nano config.json` (Ctrl+O pour enregistrer, Ctrl+X pour quitter).
 | `echo_nom` | Le nom exact de l'Echo, donné par `node reveil.js appareils` (étape 6) |
 | `wifi_maison` | Laisser vide (`""`) quand l'Echo passe par le point d'accès du téléphone. Sinon, le nom du Wi-Fi de la maison : l'Echo n'est utilisé que si le téléphone y est connecté |
 | `nom_skill` | `point de brest` (le nom d'appel de la skill, voir [ALEXA.md](ALEXA.md)) |
-| `volume_echo` | Volume de la **musique** sur l'Echo, de 0 à 100 (40 par défaut, soit 4 sur l'échelle de 0 à 10 de l'application Alexa) |
+| `volume_echo` | Volume de la **musique** sur l'Echo, de 0 à 100 (30 par défaut, soit 3 sur l'échelle de 0 à 10 de l'application Alexa) |
 | `volume_voix_echo` | Volume de la **voix** (agenda, briefing) sur l'Echo. Absent : comme la musique |
 | `volume_telephone` | Volume de la **musique** sur le téléphone, de 0 à 100 (40 par défaut) |
 | `volume_voix_telephone` | Volume de la **voix** (agenda, briefing) sur le téléphone. Absent : comme la musique |
 | `musique_fond` | `true` (par défaut) : sur le téléphone, la musique continue plus bas pendant la voix. `false` : elle se met en pause puis reprend |
+| `musique_fond_echo` | `true` (par défaut) : sur l'Echo, le titre continue pendant « Bonjour », l'agenda et le briefing ; Alexa baisse la musique quand elle parle. Le briefing est alors lu par la voix d'Alexa : la voix de Pierre passe par la skill, qui couperait la musique. `false` : la musique se met en pause, Pierre lit le briefing, puis la musique reprend |
 | `volume_fond_telephone` | Volume de la musique pendant la voix, sur le téléphone (15 par défaut) |
 | `spotify_client_id` | Copié à l'étape 3 |
 | `spotify_playlist` | Dans Spotify : playlist > ⋯ > Partager > Copier le lien. Le lien `https://open.spotify.com/playlist/ABC123?si=…` devient `spotify:playlist:ABC123` |<br>Ou `likes` : vos **titres likés**.
 | `playlist_nom_alexa` | Ce qu'on dirait à Alexa pour cette playlist, par exemple `ma playlist réveil`. Sert si l'Echo n'apparaît pas dans Spotify |
 | `musique_unique` | `true` (par défaut) : un seul titre, tiré au hasard dans la playlist, sert de réveil ; il reprend après le briefing jusqu'à sa fin, puis plus de musique. `false` : toute la playlist |
 | `spotify_aleatoire` | `true` : chaque matin, un titre tiré au hasard dans la playlist ouvre le réveil, puis la playlist continue en aléatoire. Le script lit la liste des titres : il faut une playlist **créée par vous** ou `likes` (les playlists faites par Spotify, `37i9dQZF…`, sont illisibles) et la connexion Spotify refaite depuis cette version (`node reveil.js spotify-connexion`) |
-| `intro_secondes` | Secondes de musique avant « Bonjour » (70 par défaut, 0 pour aucune). Le volume monte progressivement de `volume_depart` (10 par défaut) jusqu'au volume de la musique, atteint aux deux tiers. La musique se met en pause pendant le briefing, puis reprend au même endroit |
+| `intro_secondes` | Secondes de musique avant « Bonjour » (70 par défaut, 0 pour aucune). Le volume monte progressivement de `volume_depart` (10 par défaut) jusqu'au volume de la musique, atteint aux deux tiers, un cran à la fois. Pendant le briefing, la musique continue en fond (voir `musique_fond` et `musique_fond_echo`) |
 | `debit_voix` | Vitesse de la voix du téléphone (1 = normale, 0.9 = plus posée) |
 | `voix_moteur` | `com.google.android.tts` : voix Google, plus naturelle que celle de Samsung (section « Voix »). Vide : moteur par défaut du téléphone |
 | `voix_hauteur` | Hauteur de la voix (1 = normale, 0.9 = un peu plus grave et chaleureuse) |
