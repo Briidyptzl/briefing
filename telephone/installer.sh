@@ -51,10 +51,14 @@ done
 [ "$REPONSE" = "$(lire spotify_client_id)" ] || CLIENT_CHANGE=1
 config spotify_client_id "$REPONSE"
 config spotify_client_secret ""   # inutile : connexion PKCE
-echo "Lien de la playlist du réveil (Spotify > playlist > ⋯ > Partager > Copier le lien)."
+echo "Lien de la playlist du réveil (Spotify > playlist > ⋯ > Partager > Copier le lien), ou « likes » pour vos titres likés."
 demander "Lien" "$(lire spotify_playlist)"
-ID=$(printf '%s' "$REPONSE" | sed -E 's#.*playlist[/:]([A-Za-z0-9]+).*#\1#')
-config spotify_playlist "spotify:playlist:$ID"
+if printf '%s' "$REPONSE" | grep -qiE '^(likes?|titres? lik)'; then
+    config spotify_playlist "likes"
+else
+    ID=$(printf '%s' "$REPONSE" | sed -E 's#.*playlist[/:]([A-Za-z0-9]+).*#\1#')
+    config spotify_playlist "spotify:playlist:$ID"
+fi
 demander "Nom de cette playlist pour Alexa (ce que vous lui diriez)" "$(lire playlist_nom_alexa)"; config playlist_nom_alexa "$REPONSE"
 demander "Lecture aléatoire ? (true/false)" "$(lire spotify_aleatoire)"; config spotify_aleatoire "$REPONSE"
 
