@@ -1,6 +1,6 @@
 # Réveil par l'alarme du téléphone : briefing puis Spotify, sur l'Echo ou sur le téléphone
 
-Quand vous arrêtez une alarme du téléphone **nommée « Briefing »** (section 8), vous entendez 40 secondes de musique, « Bonjour », vos rendez-vous du jour (agenda du téléphone), le briefing, puis la musique reprend :
+Quand vous arrêtez une alarme du téléphone **nommée « Briefing »** (section 8), vous entendez 1 minute 10 de musique au volume croissant, « Bonjour », vos rendez-vous du jour (agenda du téléphone), le briefing, puis la musique reprend :
 
 1. Le téléphone télécharge le briefing du jour (préparé vers 4 h 30 par la tâche Claude).
 2. **Si l'Echo est en ligne** : l'Echo lit le briefing (skill « point de brest »), puis joue votre playlist Spotify.
@@ -46,7 +46,9 @@ Réglages Android > Applications : pour **Termux**, **Termux:Tasker** et **Taske
 
 Pour **Termux**, en plus : Autorisations > **Fichiers et contenus multimédias** > **Autoriser la gestion de tous les fichiers**. Sans cela, Termux ne peut pas lire l'agenda déposé par Tasker (`EACCES: permission denied` dans le journal).
 
-Sur Samsung, en plus : Paramètres > **Batterie** > **Limites d'utilisation en arrière-plan** > **Applications jamais en veille** > ajouter **Termux**, **Termux:Tasker** et **Tasker**. Sans cela, One UI peut endormir Tasker la nuit et le briefing ne part pas.
+Sur Samsung, en plus : Paramètres > **Batterie** > **Limites d'utilisation en arrière-plan** > **Applications jamais en veille** > ajouter **Termux**, **Termux:API**, **Termux:Tasker** et **Tasker**. Sans cela, One UI peut endormir Tasker la nuit et le briefing ne part pas.
+
+Pour **Termux:API** : Réglages Android > Applications > Termux:API > **Apparaître au-dessus** (ou « Afficher par-dessus les autres applications ») : **Autorisé**. C'est ce qui permet au menu du réveil de s'ouvrir tout seul.
 
 ## 2. Installer le code dans Termux (une fois)
 
@@ -78,17 +80,19 @@ Dans Termux : `nano config.json` (Ctrl+O pour enregistrer, Ctrl+X pour quitter).
 | `echo_nom` | Le nom exact de l'Echo, donné par `node reveil.js appareils` (étape 6) |
 | `wifi_maison` | Laisser vide (`""`) quand l'Echo passe par le point d'accès du téléphone. Sinon, le nom du Wi-Fi de la maison : l'Echo n'est utilisé que si le téléphone y est connecté |
 | `nom_skill` | `point de brest` (le nom d'appel de la skill, voir [ALEXA.md](ALEXA.md)) |
-| `volume_echo` | Volume de la **musique** sur l'Echo, de 0 à 100 (30 par défaut) |
+| `volume_echo` | Volume de la **musique** sur l'Echo, de 0 à 100 (30 par défaut, soit 3 sur l'échelle de 0 à 10 de l'application Alexa) |
 | `volume_voix_echo` | Volume de la **voix** (agenda, briefing) sur l'Echo. Absent : comme la musique |
-| `volume_telephone` | Volume de la **musique** sur le téléphone, de 0 à 100 (30 par défaut) |
+| `volume_telephone` | Volume de la **musique** sur le téléphone, de 0 à 100 (40 par défaut) |
 | `volume_voix_telephone` | Volume de la **voix** (agenda, briefing) sur le téléphone. Absent : comme la musique |
 | `musique_fond` | `true` (par défaut) : sur le téléphone, la musique continue plus bas pendant la voix. `false` : elle se met en pause puis reprend |
+| `musique_fond_echo` | `true` (par défaut) : sur l'Echo, le titre continue pendant « Bonjour », l'agenda et le briefing ; Alexa baisse la musique quand elle parle. Le briefing est alors lu par la voix d'Alexa : la voix de Pierre passe par la skill, qui couperait la musique. `false` : la musique se met en pause, Pierre lit le briefing, puis la musique reprend |
 | `volume_fond_telephone` | Volume de la musique pendant la voix, sur le téléphone (15 par défaut) |
 | `spotify_client_id` | Copié à l'étape 3 |
-| `spotify_playlist` | Dans Spotify : playlist > ⋯ > Partager > Copier le lien. Le lien `https://open.spotify.com/playlist/ABC123?si=…` devient `spotify:playlist:ABC123` |
+| `spotify_playlist` | Dans Spotify : playlist > ⋯ > Partager > Copier le lien. Le lien `https://open.spotify.com/playlist/ABC123?si=…` devient `spotify:playlist:ABC123` |<br>Ou `likes` : vos **titres likés**.
 | `playlist_nom_alexa` | Ce qu'on dirait à Alexa pour cette playlist, par exemple `ma playlist réveil`. Sert si l'Echo n'apparaît pas dans Spotify |
-| `spotify_aleatoire` | `true` pour la lecture aléatoire |
-| `intro_secondes` | Secondes de musique avant « Bonjour » (40 par défaut, 0 pour aucune). La musique se met en pause pendant le briefing, puis reprend au même endroit |
+| `musique_unique` | `true` (par défaut) : un seul titre, tiré au hasard dans la playlist, sert de réveil ; il reprend après le briefing jusqu'à sa fin, puis plus de musique. `false` : toute la playlist |
+| `spotify_aleatoire` | `true` : chaque matin, un titre tiré au hasard dans la playlist ouvre le réveil, puis la playlist continue en aléatoire. Le script lit la liste des titres : il faut une playlist **créée par vous** ou `likes` (les playlists faites par Spotify, `37i9dQZF…`, sont illisibles) et la connexion Spotify refaite depuis cette version (`node reveil.js spotify-connexion`) |
+| `intro_secondes` | Secondes de musique avant « Bonjour » (70 par défaut, 0 pour aucune). Le volume monte progressivement de `volume_depart` (10 par défaut) jusqu'au volume de la musique, atteint aux deux tiers, un cran à la fois. Pendant le briefing, la musique continue en fond (voir `musique_fond` et `musique_fond_echo`) |
 | `debit_voix` | Vitesse de la voix du téléphone (1 = normale, 0.9 = plus posée) |
 | `voix_moteur` | `com.google.android.tts` : voix Google, plus naturelle que celle de Samsung (section « Voix »). Vide : moteur par défaut du téléphone |
 | `voix_hauteur` | Hauteur de la voix (1 = normale, 0.9 = un peu plus grave et chaleureuse) |
@@ -200,14 +204,25 @@ Régler une alarme 3 minutes plus tard dans l'Horloge, nommée `Briefing`. Pour 
 
 En cas d'écart, noter le numéro de l'essai et ce que montre l'historique.
 
-## Arrêter le point du matin
+## Pendant le réveil : le menu
 
-Pendant la lecture, une notification **Point du matin** s'affiche, sur l'Echo comme sur le téléphone, avec deux boutons :
+Le réveil se déroule en quatre étapes : **introduction** (la musique monte doucement), **Bonjour et agenda**, **infos** (le briefing), **musique**. On peut sauter des étapes ou tout arrêter, sur l'Echo comme sur le téléphone.
 
-- **Passer à la musique** : coupe le briefing et lance Spotify tout de suite (pendant les 40 secondes d'introduction : la musique continue, sans briefing) ;
-- **Arrêter** : coupe le briefing, et la musique si elle a commencé.
+**Le menu** s'ouvre tout seul au début du réveil, comme l'écran d'une alarme (téléphone déverrouillé : tout de suite ; verrouillé : au déverrouillage). On peut aussi l'ouvrir en touchant la notification **Point du matin**. Il propose :
 
-Sur le téléphone, la voix s'arrête aussitôt. Sur l'Echo, il faut compter quelques secondes ; « Alexa, stop » marche aussi.
+- **Passer l'introduction** : la musique reste, « Bonjour » et l'agenda commencent tout de suite ;
+- **Aller directement aux infos** : sans l'agenda ;
+- **Passer à la musique** : sans le reste ;
+- **Tout arrêter** : voix et musique ;
+- **Fermer ce menu** : le réveil continue normalement.
+
+Le menu revient après chaque choix, avec seulement les étapes encore à venir, jusqu'à la musique. Pour qu'il ne s'ouvre pas tout seul : `"menu_auto": false` dans `config.json` (il reste dans la notification).
+
+**La notification** a aussi trois boutons directs : **Aller aux infos**, **Musique**, **Arrêter**.
+
+Sur le téléphone, la voix s'arrête aussitôt. Sur l'Echo, il faut compter une ou deux secondes ; « Alexa, stop » marche aussi.
+
+Depuis Termux : `node reveil.js aller infos` (ou `agenda`, `musique`), `node reveil.js stop`, `node reveil.js menu`.
 
 ## Voix
 
@@ -243,3 +258,16 @@ Tout est noté dans `~/briefing/telephone/journal.log` : `tail -30 ~/briefing/te
 | Rien ne sort de l'Echo, rien du téléphone | L'Echo venait de perdre le point d'accès mais Amazon le croyait encore en ligne (cela dure quelques minutes). Garder le point d'accès allumé la nuit (section suivante) |
 | L'Echo lance franceinfo | La skill n'est pas reconnue : voir [ALEXA.md](ALEXA.md), étape 2 |
 | La musique coupe la fin du briefing | Baisser `CARACTERES_PAR_SECONDE` en haut de `reveil.js` (par exemple 12) |
+| La routine se coupe, et le journal finit sur `Étape : …` sans `Fin du réveil` ni `Erreur` | Android a arrêté Termux. Voir ci-dessous |
+| `Réveil interrompu par le système` | Idem |
+| Le menu ne s'ouvre pas tout seul | Autoriser **Apparaître au-dessus** pour Termux:API (section 1). Il reste accessible en touchant la notification |
+
+### La routine se coupe
+
+Le journal note chaque étape (`Début du réveil`, `Étape : infos`…) et la fin (`Fin du réveil`, `Arrêté depuis le téléphone` ou `Erreur : …`). Si rien n'explique l'arrêt, c'est Android qui a fermé Termux. Trois réglages, une fois :
+
+1. **Batterie** : section 1 (Non restreinte, et Applications jamais en veille), pour Termux, Termux:API, Termux:Tasker et Tasker.
+2. **Processus enfants** : Paramètres > À propos du téléphone > Informations sur le logiciel > toucher 7 fois **Numéro de version** (active les Options de développement). Puis Paramètres > **Options de développement** > **Désactiver les restrictions des processus enfants** : activé. Sans cela, Android arrête les programmes lancés par Termux (le « phantom process killer »).
+3. **Termux reste éveillé** : la notification de Termux > **Acquire wakelock** (le lanceur le fait aussi au réveil).
+
+Ensuite, essayer avec `node reveil.js test-echo`, l'écran éteint, et regarder la fin du journal : `tail -30 ~/briefing/telephone/journal.log`.
