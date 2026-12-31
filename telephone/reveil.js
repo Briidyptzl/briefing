@@ -9,8 +9,10 @@
 //   node reveil.js appareils           liste les appareils Alexa et Spotify
 //   node reveil.js test-echo           force la lecture sur l'Echo
 //   node reveil.js test-telephone      force la lecture sur le téléphone
-//   node reveil.js passer              coupe le briefing et passe à la musique (bouton de la notification)
-//   node reveil.js stop                arrête tout (bouton de la notification)
+//   node reveil.js menu                fenêtre de choix : passer l'introduction, aller aux infos, à la musique, arrêter
+//   node reveil.js aller infos         va directement aux infos (aussi : agenda, musique)
+//   node reveil.js passer              passe à la musique (comme « aller musique »)
+//   node reveil.js stop                arrête tout
 'use strict';
 
 const fs = require('fs');
@@ -54,12 +56,14 @@ function avecDelai(promesse, ms, quoi) {
 
 const CONFIG = lireJson('config.json');
 
-// ---------- Boutons de la notification : « Passer à la musique » et « Arrêter » ----------
-// Les boutons lancent « node reveil.js passer » ou « stop », qui posent un fichier drapeau
-// que le réveil en cours surveille.
+// ---------- Commandes pendant le réveil : menu, boutons de la notification ----------
+// Le réveil se déroule en étapes. Le menu et les boutons lancent « node reveil.js aller <étape> »
+// ou « stop », qui posent un fichier drapeau que le réveil en cours surveille.
 
+const ETAPES = { intro: 0, agenda: 1, infos: 2, musique: 3 };
+const NOMS_ETAPES = ['introduction', 'bonjour et agenda', 'infos', 'musique'];
 const DRAPEAU_ARRET = 'arret';
-const DRAPEAU_PASSER = 'passer';
+const DRAPEAU_SAUT = 'saut';
 const ID_NOTIFICATION = 'point-du-matin';
 const drapeau = (f) => fs.existsSync(chemin(f));
 const lever = (f) => fs.writeFileSync(chemin(f), '');
@@ -68,34 +72,63 @@ const baisser = (f) => fs.rmSync(chemin(f), { force: true });
 class Arret extends Error {}
 
 function verifierArret() {
-    if (drapeau(DRAPEAU_ARRET)) throw new Arret('arrêté depuis la notification');
+    if (drapeau(DRAPEAU_ARRET)) throw new Arret('arrêté depuis le téléphone');
 }
 
-// Renvoie true (une seule fois) si « Passer à la musique » a été touché.
-function passerDemande() {
-    if (!drapeau(DRAPEAU_PASSER)) return false;
-    baisser(DRAPEAU_PASSER);
-    return true;
+// Note l'étape en cours dans etat.json (lu par le menu et les boutons).
+function etapeEnCours(n) {
+    ecrireJson('etat.json', { ...lireJson('etat.json', {}), etape: n });
+    journal(`Étape : ${NOMS_ETAPES[n]}.`);
 }
 
-// Attend, en surveillant les boutons ; s'arrête plus tôt sur « Passer à la musique ».
-async function patienter(ms) {
+// L'étape demandée (une seule fois), si elle est plus loin que l'étape en cours ; sinon null.
+function saut(courante) {
+    let demandee;
+    try { demandee = Number(fs.readFileSync(chemin(DRAPEAU_SAUT), 'utf8')); } catch { return null; }
+    baisser(DRAPEAU_SAUT);
+    if (!(demandee > courante)) return null;
+    journal(`Demandé depuis le téléphone : aller à « ${NOMS_ETAPES[demandee]} ».`);
+    return demandee;
+}
+
+// Attend, en surveillant les commandes. Renvoie l'étape demandée (et s'arrête plus tôt), sinon null.
+async function patienter(ms, courante) {
     const fin = Date.now() + ms;
     while (Date.now() < fin) {
         verifierArret();
-        if (passerDemande()) return;
+        const s = saut(courante);
+        if (s !== null) return s;
         await attendre(500);
     }
+    return null;
 }
 
+const commandeNode = (a) => `${process.execPath} ${__filename} ${a}`;
+
 function notifier(ou) {
-    const action = (a) => `${process.execPath} ${__filename} ${a}`;
+    ouvrirMenu();
     return lancer('termux-notification', [
-        '--id', ID_NOTIFICATION, '--title', 'Point du matin', '--content', `Lecture sur ${ou}`,
-        '--ongoing', '--priority', 'high', '--icon', 'record_voice_over',
-        '--button1', 'Passer à la musique', '--button1-action', action('passer'),
-        '--button2', 'Arrêter', '--button2-action', action('stop'),
+        '--id', ID_NOTIFICATION, '--title', 'Point du matin', '--content', `Lecture sur ${ou}. Toucher pour le menu.`,
+        '--ongoing', '--priority', 'max', '--icon', 'record_voice_over',
+        '--action', commandeNode('menu'),
+        '--button1', 'Aller aux infos', '--button1-action', commandeNode('aller infos'),
+        '--button2', 'Musique', '--button2-action', commandeNode('aller musique'),
+        '--button3', 'Arrêter', '--button3-action', commandeNode('stop'),
     ]).catch((e) => journal('Notification impossible (Termux:API installé ?) :', e.message));
+}
+
+// La fenêtre de choix s'ouvre d'elle-même au début du réveil (menu_auto: false pour l'éviter).
+let processusMenu = null;
+function ouvrirMenu() {
+    if (CONFIG.menu_auto === false || processusMenu) return;
+    processusMenu = spawn(process.execPath, [__filename, 'menu'], { detached: true, stdio: ['ignore', 'inherit', 'inherit'] });
+    processusMenu.on('error', () => {});
+}
+
+function fermerMenu() {
+    if (!processusMenu) return;
+    try { process.kill(-processusMenu.pid, 'SIGTERM'); } catch { /* déjà fermé */ }
+    processusMenu = null;
 }
 
 const retirerNotification = () => lancer('termux-notification-remove', [ID_NOTIFICATION]).catch(() => {});
@@ -324,23 +357,49 @@ async function surEcho(alexa, appareil, texte, agenda, audio) {
     // Musique en fond : le titre continue pendant la voix (Alexa baisse la musique quand elle parle).
     // La voix est alors celle d'Alexa : la skill (voix de Pierre) couperait la musique.
     const fond = CONFIG.musique_fond_echo !== false && !!texte && INTRO_MS() > 0;
-    ecrireJson('etat.json', { mode: 'echo', fond });
+    ecrireJson('etat.json', { mode: 'echo', fond, etape: 0 });
     await notifier('l\'Echo');
     const volumes = VOLUMES.echo();
     const depart = INTRO_MS() > 0 ? Math.min(CONFIG.volume_depart ?? 10, volumes.musique) : volumes.musique;
     const reglerEcho = (v) => commandeAlexa(alexa, appareil, 'volume', v).catch((e) => journal('Volume de l\'Echo :', e.message));
     await reglerEcho(depart);
 
-    // 1. Musique d'introduction, volume progressif.
+    // Coupe la voix en cours sur l'Echo ; en mode musique de fond, le titre repart aussitôt.
     let idSpotify = null;
+    const couperVoixEcho = async () => {
+        await commandeAlexa(alexa, appareil, 'deviceStop').catch(() => {});
+        if (!fond) return;
+        await attendre(800);
+        if (idSpotify === 'alexa') await lecteurAlexa(alexa, appareil, 'play').catch(() => {});
+        else if (idSpotify) await reprendreSpotify(idSpotify);
+    };
+    // Fait lire un texte par Alexa, par lots de quelques phrases, en surveillant les commandes.
+    const dire = async (txt, courante, avant = []) => {
+        const morceaux = decouper(txt, 240);
+        for (let i = 0; i < morceaux.length; i += 3) {
+            const lot = morceaux.slice(i, i + 3);
+            await sequenceAlexa(alexa, appareil, [...(i === 0 ? avant : []), ...lot.map((m) => ['speak', m])]);
+            const duree = (lot.join(' ').length / CARACTERES_PAR_SECONDE) * 1.05 + 1.5;
+            const s = await patienter(duree * 1000, courante);
+            if (s !== null) {
+                await couperVoixEcho();
+                return s;
+            }
+        }
+        return null;
+    };
+
+    // 1. Musique d'introduction, volume progressif.
+    let etape = ETAPES.agenda;
     if (INTRO_MS() > 0) {
         idSpotify = await musiqueEcho(alexa, appareil, { titreSeul: true });
-        ecrireJson('etat.json', { mode: 'echo', fond, spotify: idSpotify });
+        ecrireJson('etat.json', { ...lireJson('etat.json', {}), spotify: idSpotify });
         // Au lancement, Spotify remet l'Echo au volume de la veille (fin de montée) :
         // on redescend au volume de départ dès que la musique a démarré.
         await attendre(2000);
         await reglerEcho(depart);
-        if (await introduction(reglerEcho, volumes.musique)) return;
+        etape = (await introduction(reglerEcho, volumes.musique)) ?? ETAPES.agenda;
+        if (etape === ETAPES.musique) return;
         if (!fond) {
             if (idSpotify === 'alexa') await lecteurAlexa(alexa, appareil, 'pause');
             else if (idSpotify) await pauseSpotify(idSpotify);
@@ -349,30 +408,34 @@ async function surEcho(alexa, appareil, texte, agenda, audio) {
         }
     }
 
-    // 2. Bonjour, agenda, briefing.
-    const accueil = agenda ? `Bonjour. ${agenda}` : 'Bonjour.';
+    // 2. Bonjour et agenda.
     const changerVolume = volumes.voix !== volumes.musique ? [['volume', volumes.voix]] : [];
-    if (fond) {
-        journal('Briefing lu par Alexa, la musique continue en fond.');
-        await sequenceAlexa(alexa, appareil, [...changerVolume, ...decouper(`${accueil} ${texte}`, 240).map((m) => ['speak', m])]);
-        await patienter(Math.ceil((accueil.length + texte.length) / CARACTERES_PAR_SECONDE + 8) * 1000);
-        verifierArret();
-        if (changerVolume.length) await reglerEcho(volumes.musique);
-        return;
+    let volumeVoix = false;
+    if (etape === ETAPES.agenda) {
+        etapeEnCours(ETAPES.agenda);
+        etape = (await dire(agenda ? `Bonjour. ${agenda}` : 'Bonjour.', ETAPES.agenda, changerVolume)) ?? ETAPES.infos;
+        volumeVoix = true;
     }
-    await sequenceAlexa(alexa, appareil, [
-        ...changerVolume,
-        ...decouper(accueil, 240).map((m) => ['speak', m]),
-        ['textCommand', `ouvre ${CONFIG.nom_skill || 'point de brest'}`],
-    ]);
-    // On attend la fin de l'agenda et du briefing avant la musique.
-    const briefing = audio ? audio.duree + 3 : (texte ? texte.length : 0) / CARACTERES_PAR_SECONDE;
-    const secondes = Math.ceil(accueil.length / CARACTERES_PAR_SECONDE + briefing) + 12;
-    await patienter(secondes * 1000);
+
+    // 3. Les infos.
+    if (etape === ETAPES.infos) {
+        etapeEnCours(ETAPES.infos);
+        const avant = volumeVoix ? [] : changerVolume;
+        if (fond) {
+            journal('Briefing lu par Alexa, la musique continue en fond.');
+            await dire(texte, ETAPES.infos, avant);
+        } else {
+            await sequenceAlexa(alexa, appareil, [...avant, ['textCommand', `ouvre ${CONFIG.nom_skill || 'point de brest'}`]]);
+            const briefing = audio ? audio.duree + 3 : (texte ? texte.length : 0) / CARACTERES_PAR_SECONDE;
+            if (await patienter((Math.ceil(briefing) + 10) * 1000, ETAPES.infos) !== null) await couperVoixEcho();
+        }
+    }
     verifierArret();
 
-    // 3. La musique reprend.
+    // 4. La musique (qui a continué en fond, ou qui reprend).
+    etapeEnCours(ETAPES.musique);
     if (changerVolume.length) await reglerEcho(volumes.musique);
+    if (fond) return;
     if (idSpotify === 'alexa') await lecteurAlexa(alexa, appareil, 'play');
     else if (!(idSpotify && await reprendreSpotify(idSpotify)) && !UN_SEUL_TITRE()) await musiqueEcho(alexa, appareil);
 }
@@ -540,8 +603,8 @@ const VOLUMES = {
 
 const INTRO_MS = () => (CONFIG.intro_secondes ?? 70) * 1000;
 
-// Musique d'introduction : true si « Passer à la musique » a été touché pendant ce temps
-// (on laisse alors la musique jouer et on saute le reste).
+// Musique d'introduction. Renvoie l'étape demandée depuis le téléphone pendant ce temps
+// (le volume passe alors directement au niveau final), sinon null.
 async function introduction(reglerVolume, cible) {
     // Volume progressif : de volume_depart jusqu'au volume de la musique, atteint aux deux tiers,
     // en suivant la courbe : de 10 à 30 en 47 s, un cran (1 sur 100) toutes les 2 s environ.
@@ -553,9 +616,10 @@ async function introduction(reglerVolume, cible) {
     let prochainPalier = 0;
     while (Date.now() < fin) {
         verifierArret();
-        if (passerDemande()) {
+        const s = saut(ETAPES.intro);
+        if (s !== null) {
             await reglerVolume(cible);
-            return true;
+            return s;
         }
         if (Date.now() >= prochainPalier && dernier < cible) {
             const v = Math.round(depart + (cible - depart) * Math.min(1, (Date.now() - debut) / montee));
@@ -568,7 +632,7 @@ async function introduction(reglerVolume, cible) {
         await attendre(500);
     }
     if (dernier !== cible) await reglerVolume(cible);
-    return false;
+    return null;
 }
 
 // ---------- Téléphone ----------
@@ -593,18 +657,19 @@ function processusCoupable(commande, args) {
     });
 }
 
-// Joue le MP3 sur le téléphone et attend la fin (ou un bouton de la notification).
-async function jouerSurTelephone(fichier) {
+// Joue le MP3 sur le téléphone et attend la fin. Renvoie l'étape demandée si on l'a coupé, sinon null.
+async function jouerSurTelephone(fichier, courante) {
     await lancer('termux-media-player', ['play', fichier]);
     await attendre(1500);
     for (;;) {
         verifierArret();
-        if (passerDemande()) {
+        const s = saut(courante);
+        if (s !== null) {
             await lancer('termux-media-player', ['stop']).catch(() => {});
-            return;
+            return s;
         }
         const etat = await lancer('termux-media-player', ['info']).catch(() => '');
-        if (!/Playing/i.test(etat)) return;
+        if (!/Playing/i.test(etat)) return saut(courante);
         await attendre(1000);
     }
 }
@@ -617,17 +682,18 @@ function couperVoix() {
 }
 
 // Lit le texte paragraphe par paragraphe : une pause naturelle entre chaque,
-// et les boutons de la notification agissent au plus tard à la fin du paragraphe en cours.
-async function direSurTelephone(texte, flux = 'MUSIC') {
+// et les commandes coupent la voix aussitôt. Renvoie l'étape demandée, sinon null.
+async function direSurTelephone(texte, courante, flux = 'MUSIC') {
     const args = ['-l', 'fr', '-n', 'FR', '-s', flux, '-r', String(CONFIG.debit_voix ?? 0.95)];
     if (CONFIG.voix_moteur) args.push('-e', CONFIG.voix_moteur);
     if (CONFIG.voix_hauteur) args.push('-p', String(CONFIG.voix_hauteur));
     for (const paragraphe of texte.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean)) {
         verifierArret();
-        if (passerDemande()) return true;
+        const s = saut(courante);
+        if (s !== null) return s;
         await parler([...args, paragraphe]);
     }
-    return passerDemande(); // true si « Passer » a coupé le dernier paragraphe
+    return saut(courante); // une commande a pu couper le dernier paragraphe
 }
 
 // Spotify n'apparaît comme appareil qu'une fois l'application ouverte.
@@ -663,19 +729,20 @@ const commandePresente = (nom) => lancer('sh', ['-c', `command -v ${nom}`]).then
 
 async function surTelephone(texte, agenda, audio) {
     journal('Lecture sur le téléphone.');
-    ecrireJson('etat.json', { mode: 'telephone' });
+    ecrireJson('etat.json', { mode: 'telephone', etape: 0 });
     await notifier('le téléphone');
     const volumes = VOLUMES.telephone();
     await volumeTelephone(INTRO_MS() > 0 ? Math.min(CONFIG.volume_depart ?? 10, volumes.musique) : volumes.musique);
 
-    // 1. Quelques secondes de musique pour se réveiller en douceur.
+    // 1. Musique d'introduction, volume progressif.
     let idSpotify = null;
+    let etape = ETAPES.agenda;
     if (INTRO_MS() > 0) {
         idSpotify = await musiqueTelephone();
-        if (await introduction((v) => volumeTelephone(v), volumes.musique)) return;
+        etape = (await introduction((v) => volumeTelephone(v), volumes.musique)) ?? ETAPES.agenda;
+        if (etape === ETAPES.musique) return;
     }
 
-    // 2. Bonjour, agenda, briefing.
     const accueil = agenda ? `Bonjour. ${agenda}` : 'Bonjour.';
     const briefing = texte || 'Le briefing de ce matin n\'a pas pu être récupéré.';
     // Musique en fond : Spotify continue, plus bas, et la voix passe par le canal « alarme »,
@@ -684,34 +751,37 @@ async function surTelephone(texte, agenda, audio) {
     if (fond) {
         await volumeTelephone(CONFIG.volume_fond_telephone ?? 15);
         await volumeTelephone(volumes.voix, 'alarm');
-        if (audio) {
-            const passe = await direSurTelephone(accueil, 'ALARM');
-            verifierArret();
-            if (!passe) await processusCoupable('play-audio', ['-s', 'alarm', audio.fichier]);
-            passerDemande();
-        } else {
-            await direSurTelephone(`${accueil}\n\n${briefing}`, 'ALARM');
-        }
-        verifierArret();
-        await volumeTelephone(volumes.musique);
-        return;
+    } else {
+        if (idSpotify) await pauseSpotify(idSpotify);
+        await attendre(800);
+        await volumeTelephone(volumes.voix);
+    }
+    const flux = fond ? 'ALARM' : 'MUSIC';
+
+    // 2. Bonjour et agenda.
+    if (etape === ETAPES.agenda) {
+        etapeEnCours(ETAPES.agenda);
+        etape = (await direSurTelephone(accueil, ETAPES.agenda, flux)) ?? ETAPES.infos;
     }
 
-    // Sans musique de fond : pause pendant la voix, puis reprise.
-    if (idSpotify) await pauseSpotify(idSpotify);
-    await attendre(800);
-    await volumeTelephone(volumes.voix);
-    if (audio) {
-        const passe = await direSurTelephone(accueil);
-        verifierArret();
-        if (!passe) await jouerSurTelephone(audio.fichier);
-    } else {
-        await direSurTelephone(`${accueil}\n\n${briefing}`);
+    // 3. Les infos.
+    if (etape === ETAPES.infos) {
+        etapeEnCours(ETAPES.infos);
+        if (audio && fond) {
+            await processusCoupable('play-audio', ['-s', 'alarm', audio.fichier]);
+            saut(ETAPES.infos);
+        } else if (audio) {
+            await jouerSurTelephone(audio.fichier, ETAPES.infos);
+        } else {
+            await direSurTelephone(briefing, ETAPES.infos, flux);
+        }
     }
     verifierArret();
 
-    // 3. La musique reprend.
+    // 4. La musique (qui a continué plus bas, ou qui reprend).
+    etapeEnCours(ETAPES.musique);
     await volumeTelephone(volumes.musique);
+    if (fond) return;
     if (!(idSpotify && await reprendreSpotify(idSpotify)) && !UN_SEUL_TITRE()) await musiqueTelephone();
 }
 
@@ -719,17 +789,29 @@ async function surTelephone(texte, agenda, audio) {
 
 async function reveil(options = {}) {
     baisser(DRAPEAU_ARRET);
-    baisser(DRAPEAU_PASSER);
+    baisser(DRAPEAU_SAUT);
+    journal('Début du réveil.');
+    // Si Android ou Termux arrête le script, la raison est notée dans journal.log.
+    for (const signal of ['SIGTERM', 'SIGHUP', 'SIGINT']) {
+        process.on(signal, () => {
+            journal(`Réveil interrompu par le système (${signal}) : voir TELEPHONE.md, « La routine se coupe ».`);
+            fermerMenu();
+            baisser('etat.json');
+            process.exit(1);
+        });
+    }
     try {
         await deroulerReveil(options);
+        journal('Fin du réveil.');
     } catch (e) {
         if (!(e instanceof Arret)) throw e;
-        journal('Arrêté depuis la notification.');
+        journal('Arrêté depuis le téléphone.');
     } finally {
+        fermerMenu();
         await retirerNotification();
         baisser('etat.json');
         baisser(DRAPEAU_ARRET);
-        baisser(DRAPEAU_PASSER);
+        baisser(DRAPEAU_SAUT);
     }
 }
 
@@ -757,26 +839,58 @@ async function deroulerReveil({ forcer } = {}) {
     await surTelephone(texte, agenda, audio);
 }
 
-// Bouton de la notification. tout = false : « Passer à la musique » ; true : « Arrêter ».
-async function bouton(tout) {
-    lever(tout ? DRAPEAU_ARRET : DRAPEAU_PASSER);
+// « Arrêter » : coupe tout, voix et musique, sur l'Echo comme sur le téléphone.
+async function arreter() {
+    lever(DRAPEAU_ARRET);
     couperVoix();
     if (lireJson('etat.json', {}).mode === 'echo') {
         try {
             const alexa = await avecDelai(connecterAlexa(), 30000, 'connexion à Amazon');
             const appareil = alexa.find(CONFIG.echo_nom);
             if (appareil) await commandeAlexa(alexa, appareil, 'deviceStop');
-            const etat = lireJson('etat.json', {});
-            // Musique en fond : « Passer » coupe la voix d'Alexa (et la musique avec), on relance le titre.
-            if (!tout && etat.fond && etat.spotify && etat.spotify !== 'alexa') await reprendreSpotify(etat.spotify);
-            else if (!tout && etat.fond && etat.spotify === 'alexa') await lecteurAlexa(alexa, appareil, 'play').catch(() => {});
         } catch (e) {
             journal('Arrêt de l\'Echo impossible (dire « Alexa, stop ») :', e.message);
         }
     }
-    if (tout) {
-        await spotifyJeton().then((j) => spotify(j, 'PUT', '/me/player/pause')).catch(() => {});
-        await retirerNotification();
+    await spotifyJeton().then((j) => spotify(j, 'PUT', '/me/player/pause')).catch(() => {});
+    await retirerNotification();
+}
+
+// Aller à une étape plus loin : agenda (passer l'introduction), infos ou musique.
+// Le réveil en cours s'en charge ; sur le téléphone, la voix en cours est coupée tout de suite.
+async function aller(nom) {
+    const cible = ETAPES[nom];
+    if (!cible) throw new Error('étape inconnue : choisir agenda, infos ou musique');
+    const etat = lireJson('etat.json', null);
+    if (!etat) return console.log('Aucun réveil en cours.');
+    if (cible <= (etat.etape ?? 0)) return console.log(`Déjà à l'étape « ${NOMS_ETAPES[etat.etape]} ».`);
+    fs.writeFileSync(chemin(DRAPEAU_SAUT), String(cible));
+    if (etat.mode === 'telephone') couperVoix();
+}
+
+// La fenêtre de choix, comme l'écran d'une alarme. Elle revient après chaque choix
+// tant que le réveil n'est pas arrivé à la musique ; « Fermer » ou retour : elle disparaît.
+const CHOIX_MENU = [
+    ['Passer l\'introduction', () => aller('agenda'), ETAPES.agenda],
+    ['Aller directement aux infos', () => aller('infos'), ETAPES.infos],
+    ['Passer à la musique', () => aller('musique'), ETAPES.musique],
+    ['Tout arrêter', arreter, 99],
+    ['Fermer ce menu', null, 99],
+];
+
+async function menu() {
+    for (;;) {
+        const etat = lireJson('etat.json', null);
+        if (!etat || (etat.etape ?? 0) >= ETAPES.musique) return;
+        const choix = CHOIX_MENU.filter((c) => c[2] > (etat.etape ?? 0));
+        const sortie = await lancer('termux-dialog', ['sheet', '-t', 'Point du matin', '-v', choix.map((c) => c[0]).join(',')]);
+        let reponse;
+        try { reponse = JSON.parse(sortie); } catch { return; }
+        const retenu = reponse.text ? choix.find((c) => c[0] === reponse.text) : choix[reponse.index];
+        if (reponse.code !== 0 || !retenu || !retenu[1]) return;
+        await retenu[1]();
+        if (retenu[2] >= ETAPES.musique) return;
+        await attendre(1500);
     }
 }
 
@@ -846,8 +960,10 @@ async function nomsAlexa() {
 const actions = {
     'reveil': () => reveil(),
     'noms-alexa': nomsAlexa,
-    'passer': () => bouton(false),
-    'stop': () => bouton(true),
+    'menu': menu,
+    'aller': () => aller(process.argv[3]),
+    'passer': () => aller('musique'),
+    'stop': arreter,
     'test-echo': () => reveil({ forcer: 'echo' }),
     'test-telephone': () => reveil({ forcer: 'telephone' }),
     'echo-connexion': echoConnexion,

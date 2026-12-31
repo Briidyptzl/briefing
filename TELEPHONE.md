@@ -46,7 +46,9 @@ Réglages Android > Applications : pour **Termux**, **Termux:Tasker** et **Taske
 
 Pour **Termux**, en plus : Autorisations > **Fichiers et contenus multimédias** > **Autoriser la gestion de tous les fichiers**. Sans cela, Termux ne peut pas lire l'agenda déposé par Tasker (`EACCES: permission denied` dans le journal).
 
-Sur Samsung, en plus : Paramètres > **Batterie** > **Limites d'utilisation en arrière-plan** > **Applications jamais en veille** > ajouter **Termux**, **Termux:Tasker** et **Tasker**. Sans cela, One UI peut endormir Tasker la nuit et le briefing ne part pas.
+Sur Samsung, en plus : Paramètres > **Batterie** > **Limites d'utilisation en arrière-plan** > **Applications jamais en veille** > ajouter **Termux**, **Termux:API**, **Termux:Tasker** et **Tasker**. Sans cela, One UI peut endormir Tasker la nuit et le briefing ne part pas.
+
+Pour **Termux:API** : Réglages Android > Applications > Termux:API > **Apparaître au-dessus** (ou « Afficher par-dessus les autres applications ») : **Autorisé**. C'est ce qui permet au menu du réveil de s'ouvrir tout seul.
 
 ## 2. Installer le code dans Termux (une fois)
 
@@ -202,14 +204,25 @@ Régler une alarme 3 minutes plus tard dans l'Horloge, nommée `Briefing`. Pour 
 
 En cas d'écart, noter le numéro de l'essai et ce que montre l'historique.
 
-## Arrêter le point du matin
+## Pendant le réveil : le menu
 
-Pendant la lecture, une notification **Point du matin** s'affiche, sur l'Echo comme sur le téléphone, avec deux boutons :
+Le réveil se déroule en quatre étapes : **introduction** (la musique monte doucement), **Bonjour et agenda**, **infos** (le briefing), **musique**. On peut sauter des étapes ou tout arrêter, sur l'Echo comme sur le téléphone.
 
-- **Passer à la musique** : coupe le briefing et lance Spotify tout de suite (pendant la minute 10 d'introduction : la musique continue, sans briefing) ;
-- **Arrêter** : coupe le briefing, et la musique si elle a commencé.
+**Le menu** s'ouvre tout seul au début du réveil, comme l'écran d'une alarme (téléphone déverrouillé : tout de suite ; verrouillé : au déverrouillage). On peut aussi l'ouvrir en touchant la notification **Point du matin**. Il propose :
 
-Sur le téléphone, la voix s'arrête aussitôt. Sur l'Echo, il faut compter quelques secondes ; « Alexa, stop » marche aussi.
+- **Passer l'introduction** : la musique reste, « Bonjour » et l'agenda commencent tout de suite ;
+- **Aller directement aux infos** : sans l'agenda ;
+- **Passer à la musique** : sans le reste ;
+- **Tout arrêter** : voix et musique ;
+- **Fermer ce menu** : le réveil continue normalement.
+
+Le menu revient après chaque choix, avec seulement les étapes encore à venir, jusqu'à la musique. Pour qu'il ne s'ouvre pas tout seul : `"menu_auto": false` dans `config.json` (il reste dans la notification).
+
+**La notification** a aussi trois boutons directs : **Aller aux infos**, **Musique**, **Arrêter**.
+
+Sur le téléphone, la voix s'arrête aussitôt. Sur l'Echo, il faut compter une ou deux secondes ; « Alexa, stop » marche aussi.
+
+Depuis Termux : `node reveil.js aller infos` (ou `agenda`, `musique`), `node reveil.js stop`, `node reveil.js menu`.
 
 ## Voix
 
@@ -245,3 +258,16 @@ Tout est noté dans `~/briefing/telephone/journal.log` : `tail -30 ~/briefing/te
 | Rien ne sort de l'Echo, rien du téléphone | L'Echo venait de perdre le point d'accès mais Amazon le croyait encore en ligne (cela dure quelques minutes). Garder le point d'accès allumé la nuit (section suivante) |
 | L'Echo lance franceinfo | La skill n'est pas reconnue : voir [ALEXA.md](ALEXA.md), étape 2 |
 | La musique coupe la fin du briefing | Baisser `CARACTERES_PAR_SECONDE` en haut de `reveil.js` (par exemple 12) |
+| La routine se coupe, et le journal finit sur `Étape : …` sans `Fin du réveil` ni `Erreur` | Android a arrêté Termux. Voir ci-dessous |
+| `Réveil interrompu par le système` | Idem |
+| Le menu ne s'ouvre pas tout seul | Autoriser **Apparaître au-dessus** pour Termux:API (section 1). Il reste accessible en touchant la notification |
+
+### La routine se coupe
+
+Le journal note chaque étape (`Début du réveil`, `Étape : infos`…) et la fin (`Fin du réveil`, `Arrêté depuis le téléphone` ou `Erreur : …`). Si rien n'explique l'arrêt, c'est Android qui a fermé Termux. Trois réglages, une fois :
+
+1. **Batterie** : section 1 (Non restreinte, et Applications jamais en veille), pour Termux, Termux:API, Termux:Tasker et Tasker.
+2. **Processus enfants** : Paramètres > À propos du téléphone > Informations sur le logiciel > toucher 7 fois **Numéro de version** (active les Options de développement). Puis Paramètres > **Options de développement** > **Désactiver les restrictions des processus enfants** : activé. Sans cela, Android arrête les programmes lancés par Termux (le « phantom process killer »).
+3. **Termux reste éveillé** : la notification de Termux > **Acquire wakelock** (le lanceur le fait aussi au réveil).
+
+Ensuite, essayer avec `node reveil.js test-echo`, l'écran éteint, et regarder la fin du journal : `tail -30 ~/briefing/telephone/journal.log`.

@@ -23,5 +23,6 @@
   "voix_moteur": "com.google.android.tts",
   "voix_hauteur": 1.0,
   "agenda_ignorer": ["^Semaine \\d+"],
-  "github_token": ""
+  "github_token": "",
+  "menu_auto": true
 }
